@@ -30,7 +30,7 @@ nav a:hover{color:var(--ink);background-size:100% 2px}
 .hero-text::before{content:"";position:absolute;inset:-6rem -8rem -6rem -60vw;z-index:-1;background:linear-gradient(90deg,var(--ground) 88%,transparent);opacity:.8;-webkit-mask:linear-gradient(transparent,#000 4rem calc(100% - 4rem),transparent);mask:linear-gradient(transparent,#000 4rem calc(100% - 4rem),transparent)}
 .hero-text a{pointer-events:auto}
 .hero-text p:not(.small){font-size:1.2rem;max-width:34em}
-.hint{position:absolute;right:max(5vw,18px);bottom:1.5rem;margin:0;color:var(--soft);font-size:.9rem;background:var(--ground);padding:.2rem .7rem}
+.hint{position:absolute;right:max(5vw,18px);bottom:3rem;margin:0;color:var(--soft);font-size:.9rem;background:var(--ground);padding:.2rem .7rem}
 .buttons{display:flex;flex-wrap:wrap;gap:.9rem;margin:2rem 0 1.2rem}
 .button{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:.7rem 1.4rem;border:2px solid var(--signal);border-radius:4px;background:linear-gradient(var(--signal),var(--signal)) 0 100%/100% 0 no-repeat var(--ground);color:var(--signal);font:600 1rem/1.2 "Schibsted Grotesk",system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:background-size .35s var(--ease),color .2s .05s,transform .15s}
 .button.main,.button:hover{background-size:100% 100%;color:var(--ground)}
@@ -166,7 +166,25 @@ nav a[aria-current]{color:var(--signal);background-size:100% 2px}
 .commands button{min-height:44px;padding:.3rem 1rem;background:var(--field);border:0;border-radius:4px;color:var(--signal);font:500 .9rem "Martian Mono",Consolas,monospace;font-stretch:82%;cursor:pointer;transition:background .2s}
 .commands button:hover{background:var(--deep)}
 
+/* Shards, torn arrivals, colour split and the strip. Decoration only. */
+#shards{position:fixed;inset:0;width:100%;height:100%;z-index:15;pointer-events:none}
+.strip{position:fixed;inset:auto 0 0;z-index:8;display:flex;gap:2rem;max-width:none;margin:0;padding:.35rem max(5vw,18px);background:var(--ground);color:var(--soft);font:400 .75rem/1.5 "Martian Mono",Consolas,monospace;font-stretch:80%;pointer-events:none}
+.strip #clock{margin-left:auto}
+.strip #where{color:var(--signal);min-width:6em}
+footer{padding-bottom:4rem}
+.tear{animation:torn .6s steps(1)}
+@keyframes torn{
+  0%{clip-path:polygon(0 0,62% 0,62% 18%,100% 18%,100% 44%,30% 44%,30% 70%,88% 70%,88% 100%,0 100%);transform:translateX(-18px);filter:drop-shadow(8px 0 #ff4d6d) drop-shadow(-8px 0 #4de1ff)}
+  25%{clip-path:polygon(8% 0,100% 0,100% 30%,70% 30%,70% 52%,100% 52%,100% 100%,18% 100%,18% 76%,0 76%,0 22%,8% 22%);transform:translateX(12px);filter:drop-shadow(-6px 0 #ff4d6d) drop-shadow(6px 0 #4de1ff)}
+  50%{clip-path:polygon(0 0,100% 0,100% 60%,94% 60%,94% 66%,100% 66%,100% 100%,0 100%,0 40%,5% 40%,5% 34%,0 34%);transform:translateX(-6px);filter:drop-shadow(3px 0 #ff4d6d) drop-shadow(-3px 0 #4de1ff)}
+  75%{clip-path:none;transform:translateX(3px);filter:none}
+}
+h2:hover,nav a:hover,summary:hover,.figure:hover{animation:split .3s steps(4)}
+@keyframes split{0%{text-shadow:-.1em 0 #ff4d6d,.1em 0 #4de1ff}40%{text-shadow:.12em 0 #ff4d6d,-.06em 0 #4de1ff}80%{text-shadow:-.04em 0 #ff4d6d,.05em 0 #4de1ff}}
+.device:focus-within{box-shadow:-5px 0 0 #ff4d6d,5px 0 0 #4de1ff}
+
 @media(max-width:800px){
+  .strip #point{display:none}
   nav a:not(:last-child){display:none}
   .terminal{margin-inline:0}.terminal::before,.files article::before{inset:-.8rem}.files article:hover::before,.terminal:focus-within::before{inset:-.5rem}.commands{margin-inline:0}
   .demo,.limits,.files,.carry-text{grid-template-columns:minmax(0,1fr)}
