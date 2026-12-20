@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-21)
+
+**Update both devices.** In 1.0.0, phones could be found over Bluetooth but never searched, so two phones never met.
+
+- Fixed: phones now search over Bluetooth too, so that two phones can find each other
+- Fixed: the app brings up Android's question to turn on Bluetooth, and says what else is missing
+- New: messages and files over the internet, through Wi-Fi or mobile data, with contact codes for people far away
+- New: pictures in the chat, voice notes, a list of all files
+- New: files and typing in groups
+- New: search, muting, deleting single messages, and deleting old messages after a chosen time
+- New: a message can be carried by several contacts in a row
+- New: a short guide, an About page with the licences of the software used, and more console commands
+- New look: moving cipher text, glitches and a status line. All of it stops with reduced motion
+
 ## 1.0.0 (2026-12-20)
 
 First public version, for Windows 10 and 11 (64-bit) and Android 7 or newer (32-bit and 64-bit).

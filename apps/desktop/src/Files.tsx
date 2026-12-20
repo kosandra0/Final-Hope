@@ -130,7 +130,7 @@ function status(message: Message, link: Nearby | undefined): string {
   }
   if (file.done === file.size) return "Checking";
   if (!link) return "Waiting to connect";
-  if (file.needs_wifi && link.route === "bluetooth") return "Too large for Bluetooth. Waiting for local Wi-Fi.";
+  if (file.needs_wifi && link.route === "bluetooth") return "Too large for Bluetooth. Waiting for local Wi-Fi or the internet.";
   return link.route === "bluetooth" ? "Receiving over Bluetooth. This can take several minutes." : "Receiving";
 }
 

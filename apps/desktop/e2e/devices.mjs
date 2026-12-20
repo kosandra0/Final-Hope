@@ -5,6 +5,9 @@ import { join } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The usernames that tests choose. */
+const OURS = /^(pc|phone|third)_user$/;
+
 let failed = 0;
 export const check = (name, ok, extra = "") => {
   console.log(ok ? "PASS" : "FAIL", name, extra);
@@ -73,7 +76,13 @@ async function attach(port, prepare = () => true) {
     await js("document.activeElement.select()");
     await send("Input.insertText", { text: value });
   };
-  const invoke = (command, args = {}) => js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)}).then(v=>v===undefined||v===null?"ALLOWED":v,e=>"refused: "+e)`);
+  const call = (command, args = {}) => js(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)}).then(v=>v===undefined||v===null?"ALLOWED":v,e=>"refused: "+e)`);
+  // Real people can use the app nearby during a test. Their devices are none of its business.
+  const invoke = async (command, args) => {
+    const answer = await call(command, args);
+    if (answer?.nearby) answer.nearby = answer.nearby.filter(({ username }) => OURS.test(username));
+    return answer;
+  };
   return { js, text, until, button, click, fill, invoke, send, problems, close: () => ws.close() };
 }
 

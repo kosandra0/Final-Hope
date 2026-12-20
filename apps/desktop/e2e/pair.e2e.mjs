@@ -105,13 +105,13 @@ try {
   await sleep(3000);
   await phone.close();
   phone = await startPhone(scratch);
-  check("after using another app, the phone connects again", await eventually(async () => (await snapshot(phone)).nearby.length === 1, patience));
+  check("after using another app, the phone connects again", await eventually(async () => (await snapshot(phone)).nearby.some((peer) => peer.username === "pc_user"), patience));
 
   await phone.invoke("block_contact", { id: ids[1] });
   await pc.invoke("send_text", { id: ids[0], text: "blocked?" });
   await sleep(5000);
   check("a blocked sender gets nothing through", !(await messages(phone, "pc_user")).some((m) => m.text === "blocked?") && (await messages(pc, "phone_user")).at(-1).state !== "delivered");
-  check(`turning ${label} off ends the connection`, (await pc.invoke(command, { enabled: false }))[kind === "wifi" ? "lan" : "bluetooth"] === "off" && await eventually(async () => (await snapshot(pc)).nearby.length === 0));
+  check(`turning ${label} off ends the connection`, (await pc.invoke(command, { enabled: false }))[kind === "wifi" ? "lan" : "bluetooth"] === "off" && await eventually(async () => !(await snapshot(pc)).nearby.some((peer) => peer.username === "phone_user")));
   for (const [app, name] of [[pc, "PC"], [phone, "phone"]]) check(`no page errors on the ${name}`, app.problems.length === 0, app.problems.join(" "));
 } finally {
   await pc?.stop(); await phone?.stop();

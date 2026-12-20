@@ -22,7 +22,7 @@ const ready: Session = {
   profile: { username: "pibu", short_code: "AAAA-BBBB-CCCC-DDDD", created_at_ms: 1 },
 };
 const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapshot> = {}): Snapshot => ({
-  version: "1.0.0",
+  version: "1.1.0",
   session,
   reduced_motion,
   background: false,
