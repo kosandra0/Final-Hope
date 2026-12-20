@@ -29,7 +29,7 @@ const MAX_GROUPS: usize = 200;
 /// One person can't fill the list with invitations.
 const MAX_GROUPS_FROM_ONE: usize = 20;
 /// Messages shown. Each can have one row for every member.
-const SHOWN_MESSAGES: u32 = 200;
+pub(crate) const SHOWN_MESSAGES: u32 = 200;
 
 const INVITED: &str = "invited";
 /// We accepted, and the owner has not confirmed it yet.
@@ -59,6 +59,8 @@ pub struct Group {
     pub owner: String,
     pub members: Vec<GroupMember>,
     pub unread: u32,
+    /// New messages don't make a notification.
+    pub muted: bool,
     pub last_text: Option<String>,
     pub last_at_ms: i64,
 }
@@ -555,6 +557,7 @@ impl Core {
                     })
                     .collect(),
                 unread: self.storage.group_unread(&row.id)?,
+                muted: self.is_muted(&row.id)?,
                 last_at_ms: last
                     .as_ref()
                     .map_or(row.created_at_ms, |last| last.created_at_ms),
@@ -565,14 +568,18 @@ impl Core {
         Ok(list)
     }
 
-    pub(crate) fn group_messages(&self, id: &Id) -> Result<Vec<GroupMessage>, CoreError> {
+    pub(crate) fn group_messages(
+        &self,
+        id: &Id,
+        limit: u32,
+    ) -> Result<Vec<GroupMessage>, CoreError> {
         let contacts = self.storage.contacts()?;
         let username = |key: &[u8]| {
             let contact = contacts.iter().find(|contact| contact.public_key == key);
             contact.map_or_else(String::new, |contact| contact.username.clone())
         };
         let mut list: Vec<GroupMessage> = Vec::new();
-        for row in self.storage.group_messages(id, SHOWN_MESSAGES)? {
+        for row in self.storage.group_messages(id, limit)? {
             let own_id = row.group_message.as_deref().unwrap_or(&row.message_id);
             let id = if row.outgoing {
                 hex(own_id)

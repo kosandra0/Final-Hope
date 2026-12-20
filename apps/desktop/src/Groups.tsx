@@ -1,8 +1,8 @@
-import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
+import { type FormEvent, Fragment, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { DayLine, DeleteMessages, MessageForm, STATES } from "./Messages";
+import { useHistory } from "./history";
+import { DayLine, DeleteMessages, MessageForm, MuteButton, STATES } from "./Messages";
 import { api, errorMessage, type Group, type GroupMessage, type Snapshot } from "./api";
-import { useVisible } from "./visible";
 
 /** What a group's status means for the person using this device. */
 export const GROUP_STATUS: Record<Group["status"], string> = {
@@ -79,32 +79,23 @@ function delivery(message: GroupMessage): string {
 
 export function GroupChat(props: {
   group: Group;
+  /** A message to show first. */
+  find: string | undefined;
   snapshot: Snapshot;
   close: () => void;
   onChange: (snapshot: Snapshot) => void;
 }) {
   const { group, snapshot } = props;
-  const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [error, setError] = useState<string>();
   const [leaving, setLeaving] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
-  const visible = useVisible();
-
-  useEffect(() => {
-    if (!visible) return;
-    let current = true;
-    api.groupMessages(group.id).then(
-      (list) => current && setMessages(list),
-      (code) => current && setError(errorMessage(code)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [group.id, snapshot, visible]);
-
-  useEffect(() => {
-    void end.current?.scrollIntoView?.({ block: "nearest" });
-  }, [messages.length]);
+  const log = useRef<HTMLOListElement>(null);
+  const { messages, earlier } = useHistory({
+    load: (limit) => api.groupMessages(group.id, limit),
+    after: snapshot,
+    find: props.find,
+    log,
+    onError: setError,
+  });
 
   const run = (change: Promise<Snapshot>) => {
     setError(undefined);
@@ -172,6 +163,7 @@ export function GroupChat(props: {
           </ul>
           {(inside || group.status === "joining") && (
             <div className="actions">
+              <MuteButton muted={group.muted} onChange={(muted) => run(api.setMuted(group.id, muted))} />
               {leaving ? (
                 <>
                   <button onClick={() => run(api.answerGroup(group.id, false))}>
@@ -198,11 +190,12 @@ export function GroupChat(props: {
           each other as contacts.
         </p>
       )}
-      <ol className="log" aria-label="Messages" tabIndex={0}>
+      <ol className="log" aria-label="Messages" tabIndex={0} ref={log}>
+        {earlier && <li className="first"><button onClick={earlier}>Show earlier messages</button></li>}
         {messages.map((message, index) => (
           <Fragment key={`${message.outgoing}${message.id}`}>
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
-            <li className={message.outgoing ? "own" : undefined}>
+            <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
               {!message.outgoing && <span className="muted">{message.username}</span>}
               <p>{message.text}</p>
               <span className="muted">
@@ -221,7 +214,6 @@ export function GroupChat(props: {
             </li>
           </Fragment>
         ))}
-        <div ref={end} />
       </ol>
       <p className="error" role="alert">{error}</p>
       {inside && reachable.length === 0 && <p className="muted">Nobody else has joined yet.</p>}

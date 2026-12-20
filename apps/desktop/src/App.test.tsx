@@ -46,6 +46,7 @@ const bobby: Conversation = {
   safety_number: "12345 67890",
   name_conflict: false,
   unread: 0,
+  muted: false,
   last_text: null,
   last_alert: null,
   last_place: false,
@@ -247,7 +248,7 @@ test("requests must be accepted, and blocked people can't be written to", async 
   expect(screen.queryByLabelText("Message")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Accept bobby" }));
   expect(await screen.findByLabelText("Message")).toBeTruthy();
-  await userEvent.click(screen.getByText("Verify, block or delete"));
+  await userEvent.click(screen.getByText("Verify, mute, block or delete"));
   await userEvent.click(screen.getByRole("button", { name: "Block bobby" }));
   expect(await screen.findByRole("button", { name: "Unblock bobby" })).toBeTruthy();
   expect(screen.queryByLabelText("Message")).toBeNull();
@@ -356,6 +357,7 @@ const street: Group = {
     { id: "ca1", username: "carol", joined: true, owner: false, ourselves: false, contact: false },
   ],
   unread: 0,
+  muted: false,
   last_text: null,
   last_at_ms: 1,
 };
@@ -544,4 +546,54 @@ test("typing is shown to a contact, and theirs is shown here", async () => {
   // Nothing more arrives, so the page looks again by itself.
   theirs = false;
   await vi.waitFor(() => expect(screen.queryByText("bobby is typing…")).toBeNull(), 4000);
+});
+
+test("a search finds names and messages, and opens the message", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const message = (id: string, text: string): Message => ({
+    id, text, outgoing: false, created_at_ms: 1, state: "delivered", alert: null, place: null, file: null,
+  });
+  // The message is older than the first ones that are loaded.
+  const all = [message("old", "The key is under the mat"), ...Array.from({ length: 300 }, (_, n) => message(`m${n}`, `text ${n}`))];
+  const search = vi.fn(() => [
+    { chat: "b0b", message: "old", outgoing: false, text: all[0]!.text, created_at_ms: 1 },
+    { chat: "unknown", message: "x", outgoing: false, text: "key", created_at_ms: 1 },
+  ]);
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: ({ limit }) => all.slice(-(limit as number)),
+    search,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  const box = screen.getByLabelText("Search names and messages");
+  await userEvent.type(box, "KEY");
+  const found = await screen.findByRole("button", { name: /under the mat/ });
+  expect(screen.getAllByRole("list")[0]!.querySelectorAll("button")).toHaveLength(1);
+  await userEvent.click(found);
+  const item = await screen.findByText("The key is under the mat", { selector: "ol p" });
+  expect(item.closest("li")!.className).toContain("found");
+  expect(search).toHaveBeenLastCalledWith({ words: "KEY" });
+  await userEvent.clear(box);
+  await userEvent.type(box, "bob");
+  expect(await screen.findByRole("button", { name: "bobby" })).toBeTruthy();
+});
+
+test("a contact can be muted, and the list shows it", async () => {
+  let muted = false;
+  backend({
+    load: () => snapshot(ready, false, { conversations: [{ ...bobby, muted }] }),
+    messages: () => [],
+    set_muted: (args) => {
+      muted = args.muted as boolean;
+      return snapshot(ready, false, { conversations: [{ ...bobby, muted }] });
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  await userEvent.click(screen.getByText("Verify, mute, block or delete"));
+  await userEvent.click(screen.getByRole("button", { name: "Mute notifications" }));
+  expect(await screen.findByRole("img", { name: "Muted" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Allow notifications" })).toBeTruthy();
 });

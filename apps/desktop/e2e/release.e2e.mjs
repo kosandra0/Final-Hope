@@ -52,7 +52,9 @@ try {
   await pc.until("Send");
   await pc.fill("textarea", "Hello release");
   await pc.enter();
-  check("the PC message is delivered", await pc.until("· Delivered", 60));
+  const sent = Date.now();
+  const delivered = await pc.until("· Delivered", 60);
+  check("the PC message is delivered", delivered, `${Date.now() - sent} ms${delivered ? "" : `: ${(await pc.text()).slice(-250)}`}`);
   await tap(shows("Messages"), "Messages");
   await tap(shows("pc_user"), "the chat");
   check("the phone shows it", !!(await waitFor(shows("Hello release"))));

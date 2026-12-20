@@ -11,7 +11,7 @@ const [data, webview, third] = ["data", "webview", "third"].map((name) => mkdtem
 const startPc = () => startWindows(exe, data, webview, scratch);
 const snapshot = (app) => app.invoke("load");
 const contact = async (app, name) => (await snapshot(app)).conversations.find((c) => c.username === name);
-const messages = async (app, name) => app.invoke("messages", { id: (await contact(app, name)).id });
+const messages = async (app, name) => app.invoke("messages", { limit: 500, id: (await contact(app, name)).id });
 const names = async (app) => (await snapshot(app)).nearby.map((n) => n.username).sort().join();
 const eventually = async (test, seconds = 40) => {
   for (let i = 0; i < seconds * 5; i++) { if (await test()) return true; await sleep(200); }

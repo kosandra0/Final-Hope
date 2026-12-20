@@ -1,5 +1,6 @@
 //! Connects to the first FINAL-HOPE device that advertises nearby and reports
 //! how the raw link behaves. Windows only. Sends no identity and no messages.
+//! With "wait" it advertises instead, and waits for a device to connect.
 
 #[cfg(windows)]
 fn main() {
@@ -9,11 +10,15 @@ fn main() {
         time::{Duration, Instant},
     };
 
-    use finalhope_ble::{Radio, Stream, WindowsCentral};
+    use finalhope_ble::{Radio, Roles, Stream, WindowsRadio};
 
+    let role = match std::env::args().nth(1).as_deref() {
+        Some("wait") => Roles::OnlyBeFound,
+        _ => Roles::OnlyFind,
+    };
     let began = Instant::now();
     let (found, streams) = mpsc::channel::<Stream>();
-    let radio = WindowsCentral.start(Arc::new(move |stream| {
+    let radio = WindowsRadio(role).start(Arc::new(move |stream| {
         let _ = found.send(stream);
     }));
     let radio = match radio {

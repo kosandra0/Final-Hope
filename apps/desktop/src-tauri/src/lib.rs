@@ -22,7 +22,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use finalhope_core::{
-    AlertNote, CoreError, GroupMessage, Message, News, Node, SharedPlace, Snapshot, console::Output,
+    AlertNote, CoreError, Found, GroupMessage, Message, News, Node, SharedPlace, Snapshot,
+    console::Output,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -135,8 +136,18 @@ fn set_verified(state: State<'_, AppState>, id: String, verified: bool) -> Resul
 }
 
 #[tauri::command(async)]
-fn messages(state: State<'_, AppState>, id: String) -> Result<Vec<Message>, Code> {
-    state.with(|node| node.messages(&id))
+fn messages(state: State<'_, AppState>, id: String, limit: u32) -> Result<Vec<Message>, Code> {
+    state.with(|node| node.latest_messages(&id, limit))
+}
+
+#[tauri::command(async)]
+fn search(state: State<'_, AppState>, words: String) -> Result<Vec<Found>, Code> {
+    state.with(|node| node.search(&words))
+}
+
+#[tauri::command(async)]
+fn set_muted(state: State<'_, AppState>, id: String, muted: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_muted(&id, muted))
 }
 
 #[tauri::command(async)]
@@ -261,8 +272,12 @@ fn answer_group(state: State<'_, AppState>, group: String, join: bool) -> Result
 }
 
 #[tauri::command(async)]
-fn group_messages(state: State<'_, AppState>, group: String) -> Result<Vec<GroupMessage>, Code> {
-    state.with(|node| node.group_messages(&group))
+fn group_messages(
+    state: State<'_, AppState>,
+    group: String,
+    limit: u32,
+) -> Result<Vec<GroupMessage>, Code> {
+    state.with(|node| node.latest_group_messages(&group, limit))
 }
 
 #[tauri::command(async)]
@@ -273,6 +288,18 @@ fn send_group_text(state: State<'_, AppState>, group: String, text: String) -> R
 #[tauri::command(async)]
 fn run_console(state: State<'_, AppState>, input: String) -> Result<Output, Code> {
     state.with(|node| Ok(node.console(&input)))
+}
+
+#[cfg(windows)]
+fn bluetooth_roles() -> finalhope_ble::Roles {
+    // Lets tests try one side of a link at a time. Not present in release builds.
+    #[cfg(debug_assertions)]
+    match std::env::var("FINALHOPE_TEST_BLUETOOTH").as_deref() {
+        Ok("find") => return finalhope_ble::Roles::OnlyFind,
+        Ok("be-found") => return finalhope_ble::Roles::OnlyBeFound,
+        _ => {}
+    }
+    finalhope_ble::Roles::Both
 }
 
 fn data_folder(app: &tauri::App) -> Result<PathBuf, Code> {
@@ -310,9 +337,9 @@ pub fn run() {
                 #[cfg(target_os = "android")]
                 node.notify_with(|news| background_android::arrived(news == News::Alert));
                 #[cfg(windows)]
-                node.use_bluetooth(Arc::new(finalhope_ble::WindowsCentral));
+                node.use_bluetooth(Arc::new(finalhope_ble::WindowsRadio(bluetooth_roles())));
                 #[cfg(target_os = "android")]
-                node.use_bluetooth(Arc::new(bluetooth_android::Peripheral));
+                node.use_bluetooth(Arc::new(bluetooth_android::Phone));
             }
             app.manage(AppState(node));
             Ok(())
@@ -335,6 +362,8 @@ pub fn run() {
             block_contact,
             set_verified,
             messages,
+            search,
+            set_muted,
             send_text,
             delete_messages,
             begin_file,

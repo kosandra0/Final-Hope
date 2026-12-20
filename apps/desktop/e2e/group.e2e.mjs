@@ -131,7 +131,7 @@ try {
   await phone.press("Delete now");
   check("the group is gone from the phone", await eventually(async () => (await snapshot(phone)).groups.length === 0, 10));
   check("the list is shown again", await phone.until("New group"));
-  check("the PC keeps its messages", (await pc.invoke("group_messages", { group: (await group(pc)).id })).length >= 4);
+  check("the PC keeps its messages", (await pc.invoke("group_messages", { limit: 200, group: (await group(pc)).id })).length >= 4);
   for (const [app, name] of [[pc, "PC"], [phone, "phone"]]) check(`no page errors on the ${name}`, app.problems.length === 0, app.problems.join(" "));
 } finally {
   await pc?.stop(); await phone?.stop(); await peer?.stop();

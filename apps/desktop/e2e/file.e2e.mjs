@@ -19,7 +19,7 @@ const eventually = async (test, seconds = 60) => {
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const last = async (app) => {
   const person = (await snapshot(app)).conversations[0];
-  return (await app.invoke("messages", { id: person.id })).filter((m) => m.file).at(-1);
+  return (await app.invoke("messages", { limit: 500, id: person.id })).filter((m) => m.file).at(-1);
 };
 const state = (app, wanted, seconds) => eventually(async () => (await last(app))?.file.state === wanted, seconds);
 const make = (name, size) => {

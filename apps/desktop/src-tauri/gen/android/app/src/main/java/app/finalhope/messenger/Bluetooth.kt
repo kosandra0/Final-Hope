@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The phone's side of a Bluetooth LE link: it is visible to nearby devices and
- * holds the GATT service they connect to. Only carries bytes. The rules are in
+ * holds the GATT service they connect to; `BluetoothFinder` connects to others.
+ * Only carries bytes. The rules are in
  * crates/finalhope-ble; Rust calls this from bluetooth_android.rs.
  */
 @SuppressLint("MissingPermission") // start() checks it, and later failures are caught.
@@ -37,23 +38,26 @@ object Bluetooth {
   private const val NOT_ALLOWED = 3
   private const val FAILED = 4
 
-  private const val PROFILE_VERSION: Byte = 1
-  private const val SMALLEST_MTU = 23
+  const val SMALLEST_MTU = 23
   private const val LARGEST_VALUE = 512
+  private const val INSTANCE_BYTES = 8
   private const val MAX_LINKS = 4
   private const val CONFIRM_SECONDS = 15L
 
-  private val SERVICE = uuid(1)
+  val SERVICE: UUID = uuid(1)
   private val INFO = uuid(2)
   private val TO_SERVICE = uuid(3)
   private val FROM_SERVICE = uuid(4)
+  private val CALLER = uuid(5)
   /** The standard switch for notifications and indications. */
-  private val SWITCH = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+  val SWITCH: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-  private fun uuid(number: Int) = UUID.fromString("4648000$number-7a6f-4c1e-9d52-1b8e60f3a2c7")
+  fun uuid(number: Int): UUID = UUID.fromString("4648000$number-7a6f-4c1e-9d52-1b8e60f3a2c7")
 
-  private class Link(val id: Int, val device: BluetoothDevice) {
+  /** `confirm`: the other device wants indications, like version 1.0.0. */
+  private class Link(val id: Int, val device: BluetoothDevice, val confirm: Boolean) {
     val confirmed = Semaphore(0)
+    val pace = Pace()
     @Volatile var open = true
   }
 
@@ -64,15 +68,18 @@ object Bluetooth {
   private var nextId = 1
   private val links = HashMap<String, Link>()
   private val sizes = HashMap<String, Int>()
+  /** Numbers given by devices that have not opened a link yet. */
+  private val callers = HashMap<String, ByteArray>()
   @Volatile private var failed = false
 
-  @JvmStatic private external fun opened(id: Int)
+  /** `caller` is empty if the device did not say. */
+  @JvmStatic private external fun opened(id: Int, caller: ByteArray, address: String)
   @JvmStatic private external fun received(id: Int, bytes: ByteArray): Boolean
   @JvmStatic private external fun ended(id: Int)
 
   @JvmStatic
   @Synchronized
-  fun start(context: Context, instance: ByteArray): Int {
+  fun start(context: Context, instance: ByteArray, info: ByteArray): Int {
     stop()
     this.context = context
     failed = false
@@ -82,7 +89,7 @@ object Bluetooth {
       return problem
     }
     return try {
-      val opened = manager(context)?.openGattServer(context, Callbacks(instance)) ?: return FAILED
+      val opened = manager(context)?.openGattServer(context, Callbacks(instance, info)) ?: return FAILED
       server = opened
       if (opened.addService(service())) WORKING else FAILED
     } catch (_: SecurityException) {
@@ -96,6 +103,7 @@ object Bluetooth {
     val old = server ?: return
     links.values.toList().forEach { end(it) }
     sizes.clear()
+    callers.clear()
     try {
       manager(context)?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(Advertising)
       old.close()
@@ -105,8 +113,11 @@ object Bluetooth {
     server = null
   }
 
+  /** Why Bluetooth can't be used, if so. Called every few seconds. */
   @JvmStatic
   fun problem(): Int {
+    synchronized(this) { links.values.forEach { it.pace.relax() } }
+    BluetoothFinder.relax()
     val context = context ?: return FAILED
     val adapter = manager(context)?.adapter
     return when {
@@ -129,11 +140,12 @@ object Bluetooth {
     return minOf((sizes[link.device.address] ?: SMALLEST_MTU) - 3, LARGEST_VALUE)
   }
 
-  /** Sends one value and waits until the other device confirms it. */
+  /** Sends one value and waits until it is sent, or confirmed if the link wants that. */
   @JvmStatic
-  fun send(id: Int, bytes: ByteArray): Boolean {
+  fun send(id: Int, bytes: ByteArray, @Suppress("UNUSED_PARAMETER") confirm: Boolean): Boolean {
     val link = synchronized(this) { find(id) } ?: return false
     link.confirmed.drainPermits()
+    link.pace.moved(bytes.size)
     if (!link.open || !indicate(link, bytes)) return false
     return link.confirmed.tryAcquire(CONFIRM_SECONDS, TimeUnit.SECONDS) && link.open
   }
@@ -157,6 +169,7 @@ object Bluetooth {
   private fun end(link: Link) {
     if (links[link.device.address] === link) links.remove(link.device.address)
     link.open = false
+    link.pace.end()
     link.confirmed.release()
     ended(link.id)
   }
@@ -168,11 +181,11 @@ object Bluetooth {
     val outgoing = outgoing ?: return false
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        server.notifyCharacteristicChanged(link.device, outgoing, true, bytes) ==
+        server.notifyCharacteristicChanged(link.device, outgoing, link.confirm, bytes) ==
           BluetoothStatusCodes.SUCCESS
       } else {
         outgoing.value = bytes
-        server.notifyCharacteristicChanged(link.device, outgoing, true)
+        server.notifyCharacteristicChanged(link.device, outgoing, link.confirm)
       }
     } catch (_: RuntimeException) {
       false
@@ -185,7 +198,11 @@ object Bluetooth {
   /** Older versions of Android grant what is needed at install time. */
   private fun permissions() =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+      arrayOf(
+        Manifest.permission.BLUETOOTH_ADVERTISE,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_SCAN,
+      )
     } else {
       emptyArray()
     }
@@ -203,6 +220,13 @@ object Bluetooth {
     val toService =
       characteristic(
         TO_SERVICE,
+        BluetoothGattCharacteristic.PROPERTY_WRITE or
+          BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+        BluetoothGattCharacteristic.PERMISSION_WRITE,
+      )
+    val caller =
+      characteristic(
+        CALLER,
         BluetoothGattCharacteristic.PROPERTY_WRITE,
         BluetoothGattCharacteristic.PERMISSION_WRITE,
       )
@@ -213,7 +237,13 @@ object Bluetooth {
         BluetoothGattCharacteristic.PERMISSION_READ,
       )
     val fromService =
-      characteristic(FROM_SERVICE, BluetoothGattCharacteristic.PROPERTY_INDICATE, 0).apply {
+      characteristic(
+          FROM_SERVICE,
+          BluetoothGattCharacteristic.PROPERTY_INDICATE or
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+          0,
+        )
+        .apply {
         addDescriptor(
           BluetoothGattDescriptor(
             SWITCH,
@@ -226,6 +256,7 @@ object Bluetooth {
       addCharacteristic(info)
       addCharacteristic(toService)
       addCharacteristic(fromService)
+      addCharacteristic(caller)
     }
   }
 
@@ -253,17 +284,18 @@ object Bluetooth {
     }
   }
 
-  private class Callbacks(private val instance: ByteArray) : BluetoothGattServerCallback() {
+  private class Callbacks(private val instance: ByteArray, private val info: ByteArray) : BluetoothGattServerCallback() {
     override fun onServiceAdded(status: Int, service: BluetoothGattService) {
       if (status == BluetoothGatt.GATT_SUCCESS) advertise(instance) else failed = true
     }
 
     // Android also reports devices that are connected for other reasons, so a
-    // link starts only when the other side turns on indications.
+    // link starts only when the other side turns on notifications or indications.
     override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
       if (newState != BluetoothProfile.STATE_DISCONNECTED) return
       synchronized(Bluetooth) {
         sizes.remove(device.address)
+        callers.remove(device.address)
         links[device.address]?.let { end(it) }
       }
     }
@@ -279,7 +311,7 @@ object Bluetooth {
       characteristic: BluetoothGattCharacteristic,
     ) {
       val known = characteristic.uuid == INFO && offset == 0
-      answer(device, requestId, known, if (known) byteArrayOf(PROFILE_VERSION) else null)
+      answer(device, requestId, known, if (known) info else null)
     }
 
     override fun onDescriptorReadRequest(
@@ -288,10 +320,12 @@ object Bluetooth {
       offset: Int,
       descriptor: BluetoothGattDescriptor,
     ) {
-      val on = synchronized(Bluetooth) { links.containsKey(device.address) }
       val value =
-        if (on) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-        else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+        when (synchronized(Bluetooth) { links[device.address] }?.confirm) {
+          true -> BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+          false -> BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+          null -> BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+        }
       answer(device, requestId, offset == 0, value)
     }
 
@@ -304,19 +338,23 @@ object Bluetooth {
       offset: Int,
       value: ByteArray,
     ) {
-      val on = value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+      val confirm = value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+      val on = confirm || value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
       var link: Link? = null
+      var caller: ByteArray? = null
       val accepted =
         synchronized(Bluetooth) {
           links[device.address]?.let { end(it) }
           val room = links.size < MAX_LINKS && server != null
           if (on && room && !preparedWrite) {
-            link = Link(nextId++, device).also { links[device.address] = it }
+            link = Link(nextId++, device, confirm).also { links[device.address] = it }
+            caller = callers.remove(device.address)
           }
           !on || link != null
         }
       if (responseNeeded) answer(device, requestId, accepted, null)
-      link?.let { opened(it.id) }
+      link?.let { new -> context?.let { new.pace.attach(it, device) } }
+      link?.let { opened(it.id, caller ?: ByteArray(0), device.address) }
     }
 
     override fun onCharacteristicWriteRequest(
@@ -328,9 +366,21 @@ object Bluetooth {
       offset: Int,
       value: ByteArray,
     ) {
+      val whole = !preparedWrite && offset == 0
       val link = synchronized(Bluetooth) { links[device.address] }
-      val expected = characteristic.uuid == TO_SERVICE && !preparedWrite && offset == 0
-      val accepted = expected && link != null && received(link.id, value)
+      val accepted =
+        when (characteristic.uuid) {
+          TO_SERVICE -> {
+            link?.pace?.moved(value.size)
+            whole && link != null && received(link.id, value)
+          }
+          CALLER -> {
+            val known = whole && value.size == INSTANCE_BYTES
+            if (known) synchronized(Bluetooth) { callers[device.address] = value }
+            known
+          }
+          else -> false
+        }
       if (responseNeeded) answer(device, requestId, accepted, null)
     }
 

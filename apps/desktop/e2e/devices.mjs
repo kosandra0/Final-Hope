@@ -109,6 +109,8 @@ export function resetPhone() {
   if (!sh("dumpsys window policy").includes("showing=false")) throw new Error("unlock the phone first");
   sh("input keyevent 224");
   sh(`pm clear ${TEST_APP}`);
+  // "be-found" or "both": the phone searches over Bluetooth too. Until Android 11 that needs this permission.
+  if (["be-found", "both"].includes(process.env.FINALHOPE_TEST_BLUETOOTH)) sh(`pm grant ${TEST_APP} android.permission.ACCESS_FINE_LOCATION`);
 }
 
 export async function startPhone(scratch) {

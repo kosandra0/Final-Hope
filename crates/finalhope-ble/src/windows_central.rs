@@ -1,7 +1,6 @@
-//! The Windows side: finds advertising devices and connects to them.
+//! Windows: finds advertising devices and connects to them.
 
 use std::{
-    collections::HashMap,
     io,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     thread,
@@ -19,8 +18,9 @@ use windows::{
             BluetoothAdapter, BluetoothAddressType, BluetoothCacheMode, BluetoothConnectionStatus,
             BluetoothLEDevice,
             GenericAttributeProfile::{
-                GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
-                GattCommunicationStatus, GattDeviceService, GattSession, GattWriteOption,
+                GattCharacteristic, GattCharacteristicProperties,
+                GattClientCharacteristicConfigurationDescriptorValue, GattCommunicationStatus,
+                GattDeviceService, GattSession, GattWriteOption,
             },
         },
         Radios::RadioState,
@@ -31,46 +31,52 @@ use windows::{
 };
 
 use crate::{
-    Chunks, FROM_SERVICE, Feeder, INFO, INSTANCE_BYTES, Instance, OnStream, PROFILE_VERSION,
-    Problem, Radio, Running, SERVICE, Stream, TO_SERVICE, pipe,
+    CALLER, Chunks, Dialer, FROM_SERVICE, Feeder, INFO, INSTANCE_BYTES, Name, OnStream, Problem,
+    Radio, Running, SERVICE, Stream, TO_SERVICE, pipe, windows_peripheral::Peripheral,
 };
 
-/// "Service Data - 128-bit UUID" in the Bluetooth list of assigned numbers.
+/// From the Bluetooth list of assigned numbers, for 128-bit UUIDs: "Service Data"
+/// and "Complete List of Service Class UUIDs".
 const SERVICE_DATA: u8 = 0x21;
-const MAX_KNOWN: usize = 256;
-const MAX_LINKS: usize = 4;
-const HANDSHAKE_LIMIT: Duration = Duration::from_secs(20);
-/// A link that lasted this long worked, so dial again without a long wait.
-const WORKED: Duration = Duration::from_secs(30);
-const FIRST_WAIT: Duration = Duration::from_secs(3);
-const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const SERVICE_LIST: u8 = 0x07;
+pub(crate) const HANDSHAKE_LIMIT: Duration = Duration::from_secs(20);
 
-pub struct WindowsCentral;
-
-struct Known {
-    active: bool,
-    failures: u32,
-    next_dial: Instant,
+/// Which sides of a link this PC takes. Tests use one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Roles {
+    Both,
+    OnlyFind,
+    OnlyBeFound,
 }
 
+pub struct WindowsRadio(pub Roles);
+
 struct Shared {
-    known: Mutex<HashMap<Instance, Known>>,
+    dialer: Arc<Dialer>,
     /// Windows connects more reliably to one device at a time.
     dialing: Mutex<()>,
     on_stream: OnStream,
 }
 
-struct Central {
-    watcher: BluetoothLEAdvertisementWatcher,
-    /// Found devices are ignored once this is gone.
-    _shared: Arc<Shared>,
+struct Both {
+    _peripheral: Option<Peripheral>,
+    central: Option<Central>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+struct Central {
+    /// Whether the watchers were told to run.
+    searching: Mutex<bool>,
+    /// One for each kind of advertisement, because a watcher has one filter.
+    watchers: [BluetoothLEAdvertisementWatcher; 2],
+    /// Found devices are ignored once this is gone.
+    shared: Arc<Shared>,
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn failed() -> Error {
+pub(crate) fn failed() -> Error {
     const E_FAIL: HRESULT = HRESULT(0x8000_4005_u32 as i32);
     Error::from_hresult(E_FAIL)
 }
@@ -88,52 +94,91 @@ fn radio_problem() -> Option<Problem> {
     check().unwrap_or(Some(Problem::Unsupported))
 }
 
-impl Radio for WindowsCentral {
+impl Radio for WindowsRadio {
     fn start(&self, on_stream: OnStream) -> std::result::Result<Arc<dyn Running>, Problem> {
         if let Some(problem) = radio_problem() {
             return Err(problem);
         }
+        let mut own = [0; INSTANCE_BYTES];
+        getrandom::fill(&mut own).map_err(|_| Problem::Failed)?;
+        let dialer = Arc::new(Dialer::new(own, false));
+        // Some adapters can't be found by others. Finding them still works.
+        let peripheral = match self.0 {
+            Roles::OnlyFind => None,
+            _ => Peripheral::start(&dialer, &on_stream).ok(),
+        };
         let shared = Arc::new(Shared {
-            known: Mutex::new(HashMap::new()),
+            dialer,
             dialing: Mutex::new(()),
             on_stream,
         });
-        let watcher = watch(&shared).map_err(|_| Problem::Failed)?;
-        Ok(Arc::new(Central {
-            watcher,
-            _shared: shared,
+        let central = match self.0 {
+            Roles::OnlyBeFound if peripheral.is_none() => return Err(Problem::Failed),
+            Roles::OnlyBeFound => None,
+            _ => Some(Central {
+                watchers: [
+                    watch(&shared, SERVICE_DATA).map_err(|_| Problem::Failed)?,
+                    watch(&shared, SERVICE_LIST).map_err(|_| Problem::Failed)?,
+                ],
+                searching: Mutex::new(true),
+                shared,
+            }),
+        };
+        Ok(Arc::new(Both {
+            _peripheral: peripheral,
+            central,
         }))
     }
 }
 
-impl Running for Central {
+impl Running for Both {
     fn problem(&self) -> Option<Problem> {
         radio_problem().or_else(|| {
-            let status = self.watcher.Status();
-            let working = matches!(
-                status,
-                Ok(BluetoothLEAdvertisementWatcherStatus::Started
-                    | BluetoothLEAdvertisementWatcherStatus::Created)
-            );
+            let working = self.central.as_ref()?.keep_searching();
             (!working).then_some(Problem::Failed)
         })
     }
 }
 
-impl Drop for Central {
-    fn drop(&mut self) {
-        let _ = self.watcher.Stop();
+impl Central {
+    /// Pauses and resumes searching. Returns false if that does not work.
+    fn keep_searching(&self) -> bool {
+        let mut searching = lock(&self.searching);
+        let wanted = self.shared.dialer.searches();
+        if *searching != wanted {
+            *searching = wanted;
+            return self.watchers.iter().all(|watcher| {
+                let changed = if wanted {
+                    watcher.Start()
+                } else {
+                    watcher.Stop()
+                };
+                changed.is_ok()
+            });
+        }
+        let failed = |watcher: &BluetoothLEAdvertisementWatcher| {
+            let status = watcher.Status();
+            status.is_err()
+                || status == Ok(BluetoothLEAdvertisementWatcherStatus::Aborted)
+                || (wanted && status == Ok(BluetoothLEAdvertisementWatcherStatus::Stopped))
+        };
+        !self.watchers.iter().any(failed)
     }
 }
 
-fn watch(shared: &Arc<Shared>) -> Result<BluetoothLEAdvertisementWatcher> {
+impl Drop for Central {
+    fn drop(&mut self) {
+        for watcher in &self.watchers {
+            let _ = watcher.Stop();
+        }
+    }
+}
+
+fn watch(shared: &Arc<Shared>, section: u8) -> Result<BluetoothLEAdvertisementWatcher> {
     let watcher = BluetoothLEAdvertisementWatcher::new()?;
     watcher.SetScanningMode(BluetoothLEScanningMode::Passive)?;
-    let pattern = BluetoothLEAdvertisementBytePattern::Create(
-        SERVICE_DATA,
-        0,
-        &buffer(&SERVICE.to_le_bytes())?,
-    )?;
+    let pattern =
+        BluetoothLEAdvertisementBytePattern::Create(section, 0, &buffer(&SERVICE.to_le_bytes())?)?;
     watcher
         .AdvertisementFilter()?
         .BytePatterns()?
@@ -152,6 +197,9 @@ fn watch(shared: &Arc<Shared>) -> Result<BluetoothLEAdvertisementWatcher> {
 }
 
 fn found(shared: &Arc<Shared>, args: &BluetoothLEAdvertisementReceivedEventArgs) -> Result<()> {
+    let address = args.BluetoothAddress()?;
+    let [_, _, short @ ..] = address.to_be_bytes();
+    let mut name = Name::Address(short);
     for section in args.Advertisement()?.GetSectionsByType(SERVICE_DATA)? {
         let data = bytes(&section.Data()?)?;
         let Some(Ok(instance)) = data
@@ -160,42 +208,23 @@ fn found(shared: &Arc<Shared>, args: &BluetoothLEAdvertisementReceivedEventArgs)
         else {
             continue;
         };
-        if claim(shared, instance) {
-            let shared = Arc::downgrade(shared);
-            let (address, kind) = (args.BluetoothAddress()?, args.BluetoothAddressType()?);
-            thread::spawn(move || run(&shared, instance, address, kind));
-        }
+        name = Name::Number(instance);
+    }
+    if shared.dialer.claim(name) {
+        let shared = Arc::downgrade(shared);
+        let kind = args.BluetoothAddressType()?;
+        thread::spawn(move || run(&shared, name, address, kind));
     }
     Ok(())
 }
 
-/// Decides whether to dial now, and if so marks the device as in use.
-fn claim(shared: &Shared, instance: Instance) -> bool {
-    let now = Instant::now();
-    let mut known = lock(&shared.known);
-    if known.values().filter(|device| device.active).count() >= MAX_LINKS {
-        return false;
-    }
-    if known.len() >= MAX_KNOWN && !known.contains_key(&instance) {
-        known.retain(|_, device| device.active);
-    }
-    let device = known.entry(instance).or_insert(Known {
-        active: false,
-        failures: 0,
-        next_dial: now,
-    });
-    let dial = !device.active && now >= device.next_dial;
-    device.active |= dial;
-    dial
-}
-
-fn run(shared: &Weak<Shared>, instance: Instance, address: u64, kind: BluetoothAddressType) {
+fn run(shared: &Weak<Shared>, name: Name, address: u64, kind: BluetoothAddressType) {
     let Some(running) = shared.upgrade() else {
         return;
     };
     let opened = {
         let _turn = lock(&running.dialing);
-        open(address, kind)
+        open(address, kind, name, &running.dialer)
     };
     let on_stream = Arc::clone(&running.on_stream);
     // A long link must not keep the scanner alive after it was turned off.
@@ -204,19 +233,8 @@ fn run(shared: &Weak<Shared>, instance: Instance, address: u64, kind: BluetoothA
     if let Ok(stream) = opened {
         on_stream(stream);
     }
-    let Some(shared) = shared.upgrade() else {
-        return;
-    };
-    let mut known = lock(&shared.known);
-    if let Some(device) = known.get_mut(&instance) {
-        device.active = false;
-        device.failures = if started.elapsed() >= WORKED {
-            0
-        } else {
-            device.failures.saturating_add(1)
-        };
-        let wait = FIRST_WAIT * 2_u32.pow(device.failures.min(5));
-        device.next_dial = Instant::now() + wait.min(LONGEST_WAIT);
+    if let Some(shared) = shared.upgrade() {
+        shared.dialer.finished(name, started.elapsed());
     }
 }
 
@@ -245,7 +263,7 @@ impl Drop for Connection {
     }
 }
 
-fn open(address: u64, kind: BluetoothAddressType) -> Result<Stream> {
+fn open(address: u64, kind: BluetoothAddressType, name: Name, dialer: &Dialer) -> Result<Stream> {
     let device =
         BluetoothLEDevice::FromBluetoothAddressWithBluetoothAddressTypeAsync(address, kind)?
             .join()?;
@@ -282,20 +300,34 @@ fn open(address: u64, kind: BluetoothAddressType) -> Result<Stream> {
         .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)?
         .join()?;
     check(info.Status()?)?;
-    if bytes(&info.Value()?)?.first() != Some(&PROFILE_VERSION) {
+    if !dialer.accepts(name, &bytes(&info.Value()?)?) {
         return Err(failed());
+    }
+    // Version 1.0.0 does not have this one, and never searches either.
+    if let Ok(caller) = characteristic(CALLER) {
+        write(&caller, &dialer.own(), true)?;
     }
     let outgoing = characteristic(TO_SERVICE)?;
     let indications = characteristic(FROM_SERVICE)?;
+
+    // Version 1.0.0 can do neither.
+    let quick_out = outgoing
+        .CharacteristicProperties()?
+        .contains(GattCharacteristicProperties::WriteWithoutResponse);
+    let quick_in = indications
+        .CharacteristicProperties()?
+        .contains(GattCharacteristicProperties::Notify);
 
     let (feeder, incoming) = pipe(HANDSHAKE_LIMIT);
     let feeder = Arc::new(feeder);
     listen(&connection.device, &indications, &feeder)?;
     *lock(&connection.indications) = Some(indications.clone());
     let status = indications
-        .WriteClientCharacteristicConfigurationDescriptorAsync(
-            GattClientCharacteristicConfigurationDescriptorValue::Indicate,
-        )?
+        .WriteClientCharacteristicConfigurationDescriptorAsync(if quick_in {
+            GattClientCharacteristicConfigurationDescriptorValue::Notify
+        } else {
+            GattClientCharacteristicConfigurationDescriptorValue::Indicate
+        })?
         .join()?;
     check(status)?;
 
@@ -303,7 +335,9 @@ fn open(address: u64, kind: BluetoothAddressType) -> Result<Stream> {
     let size = usize::from(session.MaxPduSize()?).saturating_sub(3);
     let writer = Chunks {
         size,
-        send: move |chunk: &[u8]| write(&outgoing, chunk).map_err(io::Error::other),
+        send: move |chunk: &[u8], confirm| {
+            write(&outgoing, chunk, confirm || !quick_out).map_err(io::Error::other)
+        },
     };
     let close = move || {
         feeder.end();
@@ -348,9 +382,14 @@ fn listen(
     Ok(())
 }
 
-fn write(to: &GattCharacteristic, chunk: &[u8]) -> Result<()> {
+fn write(to: &GattCharacteristic, chunk: &[u8], confirm: bool) -> Result<()> {
+    let option = if confirm {
+        GattWriteOption::WriteWithResponse
+    } else {
+        GattWriteOption::WriteWithoutResponse
+    };
     let status = to
-        .WriteValueWithOptionAsync(&buffer(chunk)?, GattWriteOption::WriteWithResponse)?
+        .WriteValueWithOptionAsync(&buffer(chunk)?, option)?
         .join()?;
     check(status)
 }
@@ -363,13 +402,13 @@ fn check(status: GattCommunicationStatus) -> Result<()> {
     }
 }
 
-fn buffer(bytes: &[u8]) -> Result<IBuffer> {
+pub(crate) fn buffer(bytes: &[u8]) -> Result<IBuffer> {
     let writer = DataWriter::new()?;
     writer.WriteBytes(bytes)?;
     writer.DetachBuffer()
 }
 
-fn bytes(buffer: &IBuffer) -> Result<Vec<u8>> {
+pub(crate) fn bytes(buffer: &IBuffer) -> Result<Vec<u8>> {
     let mut bytes = vec![0; buffer.Length()? as usize];
     if !bytes.is_empty() {
         DataReader::FromBuffer(buffer)?.ReadBytes(&mut bytes)?;

@@ -24,5 +24,6 @@
 -keep class app.finalhope.messenger.KeyVault { *; }
 -keep class app.finalhope.messenger.Background { *; }
 -keep class app.finalhope.messenger.Bluetooth { *; }
+-keep class app.finalhope.messenger.BluetoothFinder { *; }
 -keep class app.finalhope.messenger.Locator { *; }
 -keep class app.finalhope.messenger.Saver { *; }

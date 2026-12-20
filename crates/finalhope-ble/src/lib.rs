@@ -2,16 +2,22 @@
 //! network, this knows nothing about people, trust or messages: it only
 //! carries bytes, in order, for the encrypted channel above it.
 //!
-//! One device (the phone) advertises and holds the GATT service; the other (the
-//! PC) finds it and connects. Each side sends with confirmed operations: writes
-//! with response one way, indications the other. So bytes arrive in order or
-//! the link fails. An empty value ends the link.
+//! Every device advertises and holds the GATT service, and also looks for
+//! others and connects to them; see `dialer`. One side of a link sends writes,
+//! the other notifications. Bluetooth repeats lost packets itself, so bytes
+//! arrive in order or the link fails. The writes of each message end with a
+//! confirmed one, so a slow device is never flooded. Version 1.0.0 confirms
+//! every value and uses indications. An empty value ends the link.
 
+mod dialer;
 #[cfg(windows)]
 mod windows_central;
-
 #[cfg(windows)]
-pub use windows_central::WindowsCentral;
+mod windows_peripheral;
+
+pub use dialer::{Address, Dialer, Name, address_at_end};
+#[cfg(windows)]
+pub use windows_central::{Roles, WindowsRadio};
 
 use std::{
     io::{self, Read, Write},
@@ -23,14 +29,17 @@ use std::{
     time::Duration,
 };
 
-/// The service. Its advertisement holds this and the instance number only.
+/// The service. Its advertisement holds this and, if it fits, the instance number.
 pub const SERVICE: u128 = 0x4648_0001_7a6f_4c1e_9d52_1b8e_60f3_a2c7;
-/// Read: one byte, the profile version.
+/// Read: one byte, the profile version, and since 1.1.0 the instance number.
 pub const INFO: u128 = 0x4648_0002_7a6f_4c1e_9d52_1b8e_60f3_a2c7;
-/// Write with response: bytes from the device that connected.
+/// Write, with or without response: bytes from the device that connected.
 pub const TO_SERVICE: u128 = 0x4648_0003_7a6f_4c1e_9d52_1b8e_60f3_a2c7;
-/// Indicate: bytes to the device that connected.
+/// Notify or indicate: bytes to the device that connected.
 pub const FROM_SERVICE: u128 = 0x4648_0004_7a6f_4c1e_9d52_1b8e_60f3_a2c7;
+/// Write: the instance number of the device that connects, before it opens the
+/// link. Optional, since version 1.0.0 does not have it.
+pub const CALLER: u128 = 0x4648_0005_7a6f_4c1e_9d52_1b8e_60f3_a2c7;
 pub const PROFILE_VERSION: u8 = 1;
 
 /// A random number, new at every start, so one device is not dialled twice.
@@ -39,6 +48,8 @@ pub type Instance = [u8; INSTANCE_BYTES];
 
 /// The largest value Bluetooth allows in one operation.
 pub const MAX_CHUNK: usize = 512;
+/// The most values sent before one is confirmed.
+const BURST: usize = 8;
 /// Unread bytes a device may pile up before its link is ended.
 const MAX_WAITING: usize = 1024 * 1024;
 
@@ -176,15 +187,20 @@ impl Read for Incoming {
 /// Cuts what is written into values that fit in one Bluetooth operation.
 pub struct Chunks<F> {
     pub size: usize,
-    /// Sends one value and waits until the other device confirms it.
+    /// Sends one value. With `true`, waits until the other device confirms it.
     pub send: F,
 }
 
-impl<F: FnMut(&[u8]) -> io::Result<()>> Write for Chunks<F> {
+impl<F: FnMut(&[u8], bool) -> io::Result<()>> Write for Chunks<F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         // An empty value would end the link.
-        for chunk in bytes.chunks(self.size.clamp(1, MAX_CHUNK)) {
-            (self.send)(chunk)?;
+        let mut chunks = bytes
+            .chunks(self.size.clamp(1, MAX_CHUNK))
+            .enumerate()
+            .peekable();
+        while let Some((index, chunk)) = chunks.next() {
+            let confirm = chunks.peek().is_none() || index % BURST == BURST - 1;
+            (self.send)(chunk, confirm)?;
         }
         Ok(bytes.len())
     }
@@ -206,10 +222,13 @@ mod tests {
         for size in [0, 1, 20, 244, 509, 9_999] {
             let (feeder, mut incoming) = pipe(SHORT);
             let mut largest = 0;
+            let mut unconfirmed = 0;
             let mut writer = Chunks {
                 size,
-                send: |chunk: &[u8]| {
+                send: |chunk: &[u8], confirm| {
                     largest = largest.max(chunk.len());
+                    unconfirmed = if confirm { 0 } else { unconfirmed + 1 };
+                    assert!(unconfirmed < BURST);
                     assert!(feeder.push(chunk));
                     Ok(())
                 },
@@ -217,6 +236,7 @@ mod tests {
             writer.write_all(&data).unwrap();
             writer.write_all(&[]).unwrap();
             assert!(largest <= MAX_CHUNK);
+            assert_eq!(unconfirmed, 0, "the last value is confirmed");
             feeder.end();
             let mut received = Vec::new();
             incoming.read_to_end(&mut received).unwrap();

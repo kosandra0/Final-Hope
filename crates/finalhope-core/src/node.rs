@@ -26,8 +26,9 @@ use crate::{
     AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION,
     console::{self, Output},
     files::{Checked, Getting, Stored, Upload},
-    groups::{Group, GroupMessage, parse_group},
-    messaging::{Peer, SharedPlace, hex, parse_key},
+    groups::{self, Group, GroupMessage, parse_group},
+    messaging::{self, Peer, SharedPlace, hex, parse_key},
+    search::{Found, Search},
 };
 
 const PING_EVERY: Duration = Duration::from_secs(15);
@@ -287,11 +288,23 @@ impl Node {
 
     pub fn console(&self, input: &str) -> Output {
         let state = self.state();
+        let mut peers: Vec<_> = state
+            .links
+            .values()
+            .map(|link| console::Linked {
+                id: hex(link.peer.key.as_bytes()),
+                name: link.peer.username.clone(),
+                code: link.peer.key.short_code(),
+                route: link.route,
+                carries: link.peer.carries,
+            })
+            .collect();
+        peers.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         console::run(
             &state.core,
             state.lan_state(),
             state.bluetooth_state,
-            state.links.len(),
+            &peers,
             input,
         )
     }
@@ -450,15 +463,40 @@ impl Node {
 
     /// Opens a conversation and marks it as read.
     pub fn messages(&self, id: &str) -> Result<Vec<Message>, CoreError> {
+        self.latest_messages(id, messaging::SHOWN_MESSAGES)
+    }
+
+    /// The same, with at most `limit` messages.
+    pub fn latest_messages(&self, id: &str, limit: u32) -> Result<Vec<Message>, CoreError> {
         let key = parse_key(id)?;
         let (messages, was_unread) = {
             let state = self.state();
-            (state.core.messages(&key)?, state.core.mark_read(&key)?)
+            (
+                state.core.messages(&key, limit)?,
+                state.core.mark_read(&key)?,
+            )
         };
         if was_unread {
             self.changed();
         }
         Ok(messages)
+    }
+
+    /// Finds messages in all conversations and groups, newest first. Everything
+    /// else can go on in between.
+    pub fn search(&self, words: &str) -> Result<Vec<Found>, CoreError> {
+        let mut search = Search::new(words);
+        while self.state().core.search(&mut search)? {}
+        Ok(search.found)
+    }
+
+    /// Stops or allows notifications about a contact's or a group's messages.
+    pub fn set_muted(&self, id: &str, muted: bool) -> Result<(), CoreError> {
+        let state = self.state();
+        match parse_group(id) {
+            Ok(group) => state.core.set_muted(&group, muted),
+            Err(_) => state.core.set_muted(parse_key(id)?.as_bytes(), muted),
+        }
     }
 
     pub fn send_text(&self, id: &str, text: &str) -> Result<(), CoreError> {
@@ -664,11 +702,20 @@ impl Node {
 
     /// Opens a group and marks it as read.
     pub fn group_messages(&self, group: &str) -> Result<Vec<GroupMessage>, CoreError> {
+        self.latest_group_messages(group, groups::SHOWN_MESSAGES)
+    }
+
+    /// The same, with at most `limit` messages.
+    pub fn latest_group_messages(
+        &self,
+        group: &str,
+        limit: u32,
+    ) -> Result<Vec<GroupMessage>, CoreError> {
         let id = parse_group(group)?;
         let (messages, was_unread) = {
             let state = self.state();
             (
-                state.core.group_messages(&id)?,
+                state.core.group_messages(&id, limit)?,
                 state.core.mark_group_read(&id)?,
             )
         };

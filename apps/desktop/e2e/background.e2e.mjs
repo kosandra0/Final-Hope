@@ -38,7 +38,7 @@ try {
   const send = (text) => pc.invoke("send_text", { id: ids[0], text });
   const delivered = async (text, seconds) => {
     const began = Date.now();
-    const ok = await until(async () => (await pc.invoke("messages", { id: ids[0] })).find((m) => m.text === text)?.state === "delivered", seconds);
+    const ok = await until(async () => (await pc.invoke("messages", { limit: 500, id: ids[0] })).find((m) => m.text === text)?.state === "delivered", seconds);
     return [ok, `${Date.now() - began} ms`];
   };
 
@@ -70,7 +70,7 @@ try {
 
   phone = await startPhone(scratch);
   await phone.until("Your identity", 20);
-  const texts = (await phone.invoke("messages", { id: ids[1] })).map((m) => m.text);
+  const texts = (await phone.invoke("messages", { limit: 500, id: ids[1] })).map((m) => m.text);
   check("everything is there when opened again", JSON.stringify(texts) === JSON.stringify(["on screen", "secret in background", "after swiping away"]), JSON.stringify(texts));
   check("opening the app removes the message notification", messageNotes().length === 0);
   await phone.invoke(command, { enabled: false });

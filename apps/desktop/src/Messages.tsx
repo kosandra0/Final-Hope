@@ -5,9 +5,10 @@ import { FileCard, SendFile } from "./Files";
 import { GROUP_STATUS, GroupChat, NewGroup } from "./Groups";
 import { Icon } from "./Icon";
 import { PlaceNote, SharePlace } from "./Location";
+import { useHistory } from "./history";
 import { ROUTES } from "./routes";
-import { useVisible } from "./visible";
-import { api, type Conversation, errorMessage, type Message, type Snapshot } from "./api";
+import { Results } from "./Search";
+import { api, type Conversation, errorMessage, type Snapshot } from "./api";
 
 /** Says only what is known. "Delivered" needs a receipt from the other person's device. */
 export const STATES: Record<string, string> = {
@@ -37,6 +38,9 @@ type Props = {
 
 export function Messages({ snapshot, chat, setChat, onChange }: Props) {
   const [creating, setCreating] = useState(false);
+  const [words, setWords] = useState("");
+  const [find, setFind] = useState<string>();
+  const searching = words.trim();
   const open = snapshot.conversations.find(({ id }) => id === chat);
   const group = snapshot.groups.find(({ id }) => id === chat);
   const typing = (id: string) => snapshot.nearby.some((near) => near.id === id && near.typing);
@@ -47,13 +51,25 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
     return () => clearTimeout(timer);
   }, [snapshot, onChange]);
 
-  const show = (id: string) => {
+  const show = (id: string, message?: string) => {
     setCreating(false);
+    setFind(message);
     setChat(id);
   };
   return (
     <div className={open || group || creating ? "messages open" : "messages"}>
-      <ul className="conversations" aria-label="Conversations">
+      <div className="conversations">
+      <input
+        type="search"
+        aria-label="Search names and messages"
+        placeholder="Search"
+        value={words}
+        maxLength={100}
+        autoComplete="off"
+        onChange={(event) => setWords(event.target.value)}
+      />
+      <ul aria-label={searching ? "Search results" : "Conversations"}>
+        {searching ? <Results words={searching} snapshot={snapshot} open={show} /> : <>
         <li>
           <button
             aria-current={creating ? "true" : undefined}
@@ -71,7 +87,7 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
             <button aria-current={item.id === chat ? "true" : undefined} onClick={() => show(item.id)}>
               <span className="avatar many" aria-hidden="true"><Icon name="group" /></span>
               <span className="name">
-                {item.name}
+                <span>{item.name}{item.muted && <Muted />}</span>
                 {item.unread > 0 && <span className="badge" aria-label={`${item.unread} unread`}>{item.unread}</span>}
               </span>
               <span className="muted preview">{GROUP_STATUS[item.status] || item.last_text || "Group"}</span>
@@ -86,7 +102,7 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
             <button aria-current={item.id === chat ? "true" : undefined} onClick={() => show(item.id)}>
               <Avatar id={item.id} name={item.username} />
               <span className="name">
-                {item.username}
+                <span>{item.username}{item.muted && <Muted />}</span>
                 {item.unread > 0 && <span className="badge" aria-label={`${item.unread} unread`}>{item.unread}</span>}
               </span>
               <span className="muted preview">
@@ -95,7 +111,9 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
             </button>
           </li>
         ))}
+        </>}
       </ul>
+      </div>
       {!open && !group && !creating && (
         <div className="nothing">
           <Icon name="Messages" />
@@ -112,9 +130,21 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
           }}
         />
       )}
-      {group && <GroupChat key={group.id} group={group} snapshot={snapshot} close={() => setChat(undefined)} onChange={onChange} />}
-      {open && <Chat key={open.id} person={open} snapshot={snapshot} close={() => setChat(undefined)} onChange={onChange} />}
+      {group && <GroupChat key={group.id + (find ?? "")} find={find} group={group} snapshot={snapshot} close={() => setChat(undefined)} onChange={onChange} />}
+      {open && <Chat key={open.id + (find ?? "")} find={find} person={open} snapshot={snapshot} close={() => setChat(undefined)} onChange={onChange} />}
     </div>
+  );
+}
+
+function Muted() {
+  return <span className="quiet" role="img" aria-label="Muted"><Icon name="muted" /></span>;
+}
+
+export function MuteButton(props: { muted: boolean; onChange: (muted: boolean) => void }) {
+  return (
+    <button onClick={() => props.onChange(!props.muted)}>
+      {props.muted ? "Allow notifications" : "Mute notifications"}
+    </button>
   );
 }
 
@@ -213,34 +243,24 @@ export function DeleteMessages(props: { others: string; onDelete: () => void }) 
 
 function Chat(props: {
   person: Conversation;
+  /** A message to show first. */
+  find: string | undefined;
   snapshot: Snapshot;
   close: () => void;
   onChange: (snapshot: Snapshot) => void;
 }) {
   const { person, snapshot } = props;
-  const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState<string>();
   const [sharing, setSharing] = useState<"place" | "file">();
-  const end = useRef<HTMLDivElement>(null);
-  const visible = useVisible();
+  const log = useRef<HTMLOListElement>(null);
+  const { messages, earlier } = useHistory({
+    load: (limit) => api.messages(person.id, limit),
+    after: snapshot,
+    find: props.find,
+    log,
+    onError: setError,
+  });
   const link = snapshot.nearby.find(({ id }) => id === person.id);
-
-  // Every change in the app brings a new snapshot, so this also runs for new messages.
-  useEffect(() => {
-    if (!visible) return;
-    let current = true;
-    api.messages(person.id).then(
-      (list) => current && setMessages(list),
-      (code) => current && setError(errorMessage(code)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [person.id, snapshot, visible]);
-
-  useEffect(() => {
-    void end.current?.scrollIntoView?.({ block: "nearest" });
-  }, [messages.length]);
 
   const run = (change: Promise<Snapshot>) => {
     setError(undefined);
@@ -267,7 +287,7 @@ function Chat(props: {
         </p>
       )}
       <details>
-        <summary>Verify, block or delete</summary>
+        <summary>Verify, mute, block or delete</summary>
         <p>
           Compare this number with the one on {person.username}'s screen, in person. If they match, nobody is
           pretending to be them.
@@ -277,6 +297,7 @@ function Chat(props: {
           <button onClick={() => run(api.setVerified(person.id, !person.verified))}>
             {person.verified ? "Remove verification" : "The numbers match"}
           </button>
+          <MuteButton muted={person.muted} onChange={(muted) => run(api.setMuted(person.id, muted))} />
           {person.relationship !== "blocked" && (
             <button onClick={() => run(api.blockContact(person.id))}>Block {person.username}</button>
           )}
@@ -284,13 +305,17 @@ function Chat(props: {
             <DeleteMessages others={person.username} onDelete={() => run(api.deleteMessages(person.id))} />
           )}
         </div>
+        <p className="muted">
+          Muting stops notifications about {person.username}'s messages on this device. Emergency alerts still notify you.
+        </p>
       </details>
-      <ol className="log" aria-label="Messages" tabIndex={0}>
+      <ol className="log" aria-label="Messages" tabIndex={0} ref={log}>
+        {earlier && <li className="first"><button onClick={earlier}>Show earlier messages</button></li>}
         {messages.length === 0 && <li className="first muted">No messages yet. They are encrypted for {person.username} only.</li>}
         {messages.map((message, index) => (
           <Fragment key={`${message.outgoing}${message.id}`}>
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
-            <li className={message.outgoing ? "own" : undefined}>
+            <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
               {message.file ? (
                 <FileCard message={message} person={person.id} link={link} run={run} />
               ) : message.place ? (
@@ -308,7 +333,6 @@ function Chat(props: {
             </li>
           </Fragment>
         ))}
-        <div ref={end} />
       </ol>
       <p className="error" role="alert">{error}</p>
       {person.relationship === "added" ? (

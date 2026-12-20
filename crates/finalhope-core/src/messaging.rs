@@ -35,7 +35,7 @@ const ROTATE_AFTER_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_ATTEMPTS: u32 = 3;
 const MAX_REQUESTS: u32 = 100;
 const MAX_MESSAGES_PER_REQUEST: u32 = 20;
-const SHOWN_MESSAGES: u32 = 500;
+pub(crate) const SHOWN_MESSAGES: u32 = 500;
 
 /// A message passes through one other device at most.
 const MAX_RELAYS: u32 = 1;
@@ -127,6 +127,8 @@ pub struct Conversation {
     /// Another known identity uses the same name.
     pub name_conflict: bool,
     pub unread: u32,
+    /// New messages don't make a notification. Alerts still do.
+    pub muted: bool,
     pub last_text: Option<String>,
     pub last_alert: Option<&'static str>,
     /// The last message is a place.
@@ -394,6 +396,7 @@ impl Core {
                         other.username == contact.username && other.public_key != contact.public_key
                     }),
                 unread: self.storage.unread_count(&contact.public_key)?,
+                muted: self.is_muted(&contact.public_key)?,
                 last_text: last.as_ref().map(|row| self.read_text(row)).transpose()?,
                 last_alert: last
                     .as_ref()
@@ -426,9 +429,9 @@ impl Core {
         Ok(String::from_utf8_lossy(&plain).into_owned())
     }
 
-    pub(crate) fn messages(&self, key: &PublicKey) -> Result<Vec<Message>, CoreError> {
+    pub(crate) fn messages(&self, key: &PublicKey, limit: u32) -> Result<Vec<Message>, CoreError> {
         self.storage
-            .messages(key.as_bytes(), SHOWN_MESSAGES)?
+            .messages(key.as_bytes(), limit)?
             .iter()
             .map(|row| {
                 Ok(Message {
@@ -633,6 +636,15 @@ impl Core {
             Ok::<_, CoreError>(())
         })?;
         self.tidy_files()
+    }
+
+    /// How far the messages that are not finished have come.
+    pub(crate) fn unfinished_states(&self) -> Result<Vec<DeliveryState>, CoreError> {
+        let rows = self.storage.unfinished(None)?;
+        let states = rows.iter().filter(|row| !row.hidden);
+        Ok(states
+            .filter_map(|row| DeliveryState::from_name(&row.state))
+            .collect())
     }
 
     /// Stops sending one message.
@@ -1141,6 +1153,11 @@ impl Core {
                 Some(_) if trusted && !quiet => Some(News::Alert),
                 _ => Some(News::Message),
             };
+            let chat = draft.group.as_ref().map_or(&contact[..], |(id, _)| id);
+            let news = match news {
+                Some(News::Message) if self.is_muted(chat)? => None,
+                news => news,
+            };
             let place = message_place(contact, false, &id);
             self.storage.add_message(&MessageRow {
                 contact: contact.to_vec(),
@@ -1352,7 +1369,7 @@ mod tests {
         bobby.delete_messages(&alice_peer.key).unwrap();
         let repeat = bobby.receive(&alice_peer, text).unwrap();
         assert_eq!(repeat.news, None);
-        assert!(bobby.messages(&alice_peer.key).unwrap().is_empty());
+        assert!(bobby.messages(&alice_peer.key, 1).unwrap().is_empty());
         let replies = received.replies;
         let [Packet::Accepted(_), Packet::Envelope(receipt)] = replies.as_slice() else {
             panic!("expected a confirmation and a receipt");
@@ -1379,7 +1396,7 @@ mod tests {
             panic!("expected a confirmation");
         };
         assert_eq!(
-            alice.messages(&bobby_peer.key).unwrap()[0].state,
+            alice.messages(&bobby_peer.key, 1).unwrap()[0].state,
             "delivered"
         );
         bobby.accepted(&alice_peer, id).unwrap();
@@ -1480,6 +1497,6 @@ mod tests {
             .unwrap();
         let answer = send(&carol, &carol_peer, &bobby, &bobby_peer);
         assert!(matches!(answer, Packet::Rejected(_, Reason::Refused)));
-        assert!(bobby.group_messages(&id).unwrap().is_empty());
+        assert!(bobby.group_messages(&id, 1).unwrap().is_empty());
     }
 }

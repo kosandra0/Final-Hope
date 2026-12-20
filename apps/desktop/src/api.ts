@@ -19,6 +19,8 @@ export type Conversation = {
   safety_number: string;
   name_conflict: boolean;
   unread: number;
+  /** Alerts still make a notification. */
+  muted: boolean;
   last_text: string | null;
   last_alert: AlertKind | null;
   last_place: boolean;
@@ -73,6 +75,7 @@ export type Group = {
   owner: string;
   members: GroupMember[];
   unread: number;
+  muted: boolean;
   last_text: string | null;
   last_at_ms: number;
 };
@@ -105,6 +108,9 @@ export type Snapshot = {
   groups: Group[];
 };
 
+/** A message that a search found. `chat` is a contact or a group. */
+export type Found = { chat: string; message: string; outgoing: boolean; text: string; created_at_ms: number };
+
 export type ConsoleOutput = { kind: "text" | "rejected"; text: string } | { kind: "clear" };
 
 export const api = {
@@ -122,7 +128,9 @@ export const api = {
   addContact: (id: string) => invoke<Snapshot>("add_contact", { id }),
   blockContact: (id: string) => invoke<Snapshot>("block_contact", { id }),
   setVerified: (id: string, verified: boolean) => invoke<Snapshot>("set_verified", { id, verified }),
-  messages: (id: string) => invoke<Message[]>("messages", { id }),
+  messages: (id: string, limit: number) => invoke<Message[]>("messages", { id, limit }),
+  search: (words: string) => invoke<Found[]>("search", { words }),
+  setMuted: (id: string, muted: boolean) => invoke<Snapshot>("set_muted", { id, muted }),
   sendText: (id: string, text: string) => invoke<void>("send_text", { id, text }),
   deleteMessages: (id: string) => invoke<Snapshot>("delete_messages", { id }),
   beginFile: (id: string, name: string, size: number) => invoke<number>("begin_file", { id, name, size }),
@@ -140,7 +148,7 @@ export const api = {
   inviteToGroup: (group: string, id: string) => invoke<Snapshot>("invite_to_group", { group, id }),
   removeFromGroup: (group: string, id: string) => invoke<Snapshot>("remove_from_group", { group, id }),
   answerGroup: (group: string, join: boolean) => invoke<Snapshot>("answer_group", { group, join }),
-  groupMessages: (group: string) => invoke<GroupMessage[]>("group_messages", { group }),
+  groupMessages: (group: string, limit: number) => invoke<GroupMessage[]>("group_messages", { group, limit }),
   sendGroupText: (group: string, text: string) => invoke<void>("send_group_text", { group, text }),
   onChange: (callback: () => void) => listen("changed", callback),
   runConsole: (input: string) => invoke<ConsoleOutput>("run_console", { input }),

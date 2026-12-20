@@ -63,7 +63,7 @@ try {
   check("the search ends with a position or an honest answer", answered, `${found ? "found" : "not found"} after ${Math.round((Date.now() - began) / 1000)} s`);
   check("GPS is released again", !new RegExp(`Request.*${TEST_APP}`).test(sh("dumpsys location | sed -n '/Location Listeners/,/Active Records/p' || true")));
   if (found) {
-    check("a found place is not sent by itself", (await pc.invoke("messages", { id: (await snapshot(pc)).conversations[0].id })).filter((m) => m.place && !m.outgoing).length === 0);
+    check("a found place is not sent by itself", (await pc.invoke("messages", { limit: 500, id: (await snapshot(pc)).conversations[0].id })).filter((m) => m.place && !m.outgoing).length === 0);
     await phone.press("Send place");
     check("the PC shows how exact it is", await pc.until("Within about"));
   }

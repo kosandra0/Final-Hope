@@ -5,11 +5,13 @@ mod files;
 mod groups;
 mod messaging;
 mod node;
+mod search;
 
 pub use files::{FileInfo, MAX_BLUETOOTH_BYTES, MAX_FILE_BYTES, PIECE_BYTES, safe_name};
 pub use groups::{Copy, Group, GroupMember, GroupMessage};
 pub use messaging::{AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
 pub use node::{BluetoothState, LanState, Nearby, Node, Route, Snapshot};
+pub use search::Found;
 
 use std::{
     cell::RefCell,
@@ -19,6 +21,8 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+use messaging::hex;
 
 use finalhope_e2ee::{E2eeError, Vault};
 use finalhope_identity::{Identity, IdentityError, KeyProtector, KeyStore};
@@ -34,6 +38,8 @@ const BLUETOOTH: &str = "bluetooth";
 const BACKGROUND: &str = "background";
 const RELAY: &str = "relay";
 const HIDE_TYPING: &str = "hide_typing";
+/// Followed by the ID of a contact or group.
+const MUTED: &str = "muted/";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -326,6 +332,15 @@ impl Core {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.turn(HIDE_TYPING, !shown)
+    }
+
+    /// `chat` is a contact or a group.
+    pub(crate) fn is_muted(&self, chat: &[u8]) -> Result<bool, CoreError> {
+        self.is_on(&format!("{MUTED}{}", hex(chat)))
+    }
+
+    pub(crate) fn set_muted(&self, chat: &[u8], muted: bool) -> Result<(), CoreError> {
+        self.turn(&format!("{MUTED}{}", hex(chat)), muted)
     }
 
     pub fn carried_count(&self) -> Result<u32, CoreError> {

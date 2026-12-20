@@ -773,6 +773,38 @@ button.urgent:hover:enabled {
 .conversations {
   overflow: auto;
 }
+.conversations input {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  border-radius: 1.45rem;
+  padding-inline: 1.1rem;
+}
+.conversations .wide {
+  grid-column: 1 / -1;
+}
+.conversations time {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.conversations mark {
+  color: inherit;
+  background: #17573a;
+  border-radius: 3px;
+}
+.quiet .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-left: 0.4rem;
+  color: var(--fh-text-muted);
+  vertical-align: -0.12em;
+}
+.log .found p {
+  outline: 2px solid var(--fh-green);
+}
 .conversations button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

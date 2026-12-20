@@ -28,6 +28,7 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            applicationIdSuffix = ".test"
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true

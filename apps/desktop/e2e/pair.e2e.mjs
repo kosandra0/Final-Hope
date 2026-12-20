@@ -17,7 +17,7 @@ const webview = mkdtempSync(join(scratch, "pair-webview-"));
 const startPc = () => startWindows(exe, data, webview, scratch);
 const snapshot = (app) => app.invoke("load");
 const contact = async (app, name) => (await snapshot(app)).conversations.find((c) => c.username === name);
-const messages = async (app, name) => app.invoke("messages", { id: (await contact(app, name)).id });
+const messages = async (app, name) => app.invoke("messages", { limit: 500, id: (await contact(app, name)).id });
 const eventually = async (test, seconds = 20) => {
   for (let i = 0; i < seconds * 5; i++) { if (await test()) return true; await sleep(200); }
   return false;

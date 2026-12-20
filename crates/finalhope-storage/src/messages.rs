@@ -282,6 +282,20 @@ impl Storage {
         Ok(rows)
     }
 
+    /// Messages in all conversations and groups that have a text or a file name,
+    /// newest first, with a number to ask for the ones before them.
+    pub fn messages_with_text(&self, before: i64, limit: u32) -> Result<Vec<(i64, MessageRow)>> {
+        self.list(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS}, id FROM messages
+                 WHERE id < ?1 AND hidden = 0 AND deleted = 0 AND place = 0
+                 ORDER BY id DESC LIMIT ?2"
+            ),
+            params![before, limit],
+            |row| Ok((row.get(17)?, message(row)?)),
+        )
+    }
+
     pub fn message(
         &self,
         contact: &[u8],

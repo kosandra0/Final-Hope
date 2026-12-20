@@ -321,6 +321,9 @@ function Dashboard(props: {
 
 type Line = { kind: "input" | "text" | "rejected"; text: string };
 
+/** The most useful ones, for people who don't want to type. */
+const COMMANDS = ["status", "peers", "routes", "queue", "privacy", "diagnostics", "clear"];
+
 function Console() {
   const [lines, setLines] = useState<Line[]>([{ kind: "text", text: "Type help to see the commands." }]);
   const [input, setInput] = useState("");
@@ -333,11 +336,7 @@ function Console() {
 
   const add = (...more: Line[]) => setLines((old) => [...old, ...more].slice(-200));
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    const command = input.trim();
-    if (!command) return;
-    setInput("");
+  async function run(command: string) {
     add({ kind: "input", text: command });
     try {
       const output = await api.runConsole(command);
@@ -356,7 +355,20 @@ function Console() {
         ))}
         <div ref={end} />
       </div>
-      <form onSubmit={onSubmit}>
+      <div className="actions" aria-label="Commands" role="group">
+        {COMMANDS.map((command) => (
+          <button key={command} className="mono" onClick={() => void run(command)}>{command}</button>
+        ))}
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const command = input.trim();
+          if (!command) return;
+          setInput("");
+          void run(command);
+        }}
+      >
         <input
           className="mono"
           aria-label="Command"

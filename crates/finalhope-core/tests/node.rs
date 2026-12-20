@@ -464,7 +464,7 @@ fn join_radios(a: &FakeRadio, b: &FakeRadio) {
             incoming,
             writer: Box::new(Chunks {
                 size: 20,
-                send: move |chunk: &[u8]| {
+                send: move |chunk: &[u8], _| {
                     let sent = out.push(chunk);
                     sent.then_some(())
                         .ok_or(std::io::ErrorKind::BrokenPipe.into())
@@ -583,6 +583,73 @@ fn each_new_message_notifies_once() {
     }
     wait("delivery", || delivered(&a, &b_at_a));
     assert_eq!(*count.lock().unwrap(), 2);
+}
+
+#[test]
+fn a_muted_contact_makes_no_notification_except_for_an_alert() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    b.node
+        .notify_with(move |news| list.lock().unwrap().push(news));
+    let (_wire, a_at_b, b_at_a) = friends(&a, &b);
+    b.node.set_muted(&a_at_b, true).unwrap();
+
+    assert!(b.node.snapshot().unwrap().conversations[0].muted);
+    a.node.send_text(&b_at_a, "quiet").unwrap();
+    wait("delivery", || delivered(&a, &b_at_a));
+    assert_eq!(b.node.snapshot().unwrap().conversations[0].unread, 1);
+    a.node.send_alert("help", "").unwrap();
+    wait("the alert", || heard.lock().unwrap()[..] == [News::Alert]);
+    b.node.set_muted(&a_at_b, false).unwrap();
+    a.node.send_text(&b_at_a, "loud").unwrap();
+    wait("the notification", || {
+        heard.lock().unwrap()[..] == [News::Alert, News::Message]
+    });
+}
+
+#[test]
+fn old_messages_can_be_found_and_shown() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (wire, _, b_at_a) = friends(&a, &b);
+    apart(&wire, [&a, &b]);
+    a.node
+        .send_text(&b_at_a, "The KEY is under the Ärmel")
+        .unwrap();
+    for n in 0..450 {
+        a.node.send_text(&b_at_a, &format!("message {n}")).unwrap();
+    }
+    let found = a.node.search("  key is under the ärmel ").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].chat, b_at_a);
+    assert_eq!(found[0].message, a.messages(&b_at_a)[0].id);
+    assert_eq!(a.node.search("message").unwrap().len(), 100, "not endless");
+    assert_eq!(a.node.search("message 449").unwrap().len(), 1);
+    assert!(a.node.search("   ").unwrap().is_empty());
+    assert!(a.node.search("100%").unwrap().is_empty());
+    let latest = a.node.latest_messages(&b_at_a, 2).unwrap();
+    assert_eq!(latest[1].text, "message 449");
+    assert_eq!(latest.len(), 2);
+    a.node.delete_messages(&b_at_a).unwrap();
+    assert!(a.node.search("message").unwrap().is_empty());
+}
+
+#[test]
+fn the_console_explains_routes_and_names_nobody_in_diagnostics() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (wire, ..) = friends(&a, &b);
+    let say = |command: &str| match a.node.console(command) {
+        finalhope_core::console::Output::Text(text) => text,
+        other => panic!("{other:?}"),
+    };
+    assert!(say("peers").contains("bobby"));
+    assert!(say("routes").contains("DIRECT OVER WI-FI"));
+    assert!(!say("diagnostics").contains("bobby"));
+    let b_at_a = b.id_at(&a);
+    apart(&wire, [&a, &b]);
+    a.node.send_text(&b_at_a, "later").unwrap();
+    assert!(say("routes").contains("MESSAGES WAIT HERE"));
+    assert!(say("queue").starts_with("Waiting here:           1"));
 }
 
 /// The device under test dials out. Nothing listens outside this computer, or
@@ -962,6 +1029,11 @@ fn a_group_reaches_members_only_and_shows_each_delivery() {
     wait("bobby to hear it", || group(&b, &id).members.len() == 2);
     b.node.send_group_text(&id, "just us").unwrap();
     wait("delivery", || copies(&b, &id) == ["delivered"]);
+    // Each message is found once, however many people it went to.
+    let found = b.node.search("FROM bob").unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].chat == id && found[0].outgoing);
+    assert_eq!(found[0].message, b.node.group_messages(&id).unwrap()[0].id);
     assert_eq!(group_texts(&c, &id), ["from bobby"]);
     assert!(
         group(&c, &id).members.is_empty(),

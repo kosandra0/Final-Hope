@@ -112,17 +112,27 @@ fn a_lost_damaged_or_swapped_key_is_reported_and_never_replaced() {
 fn console_runs_only_listed_commands() {
     let directory = tempdir().unwrap();
     let core = open(directory.path());
-    for command in ["help", " STATUS ", "version", "transports", "privacy"] {
+    for command in [
+        "help",
+        " STATUS ",
+        "version",
+        "transports",
+        "privacy",
+        "peers",
+        "routes",
+        "queue",
+        "diagnostics",
+    ] {
         assert!(
             matches!(
-                console::run(&core, LanState::Off, BluetoothState::Off, 0, command),
+                console::run(&core, LanState::Off, BluetoothState::Off, &[], command),
                 Output::Text(_)
             ),
             "{command}"
         );
     }
     assert_eq!(
-        console::run(&core, LanState::Off, BluetoothState::Off, 0, "clear"),
+        console::run(&core, LanState::Off, BluetoothState::Off, &[], "clear"),
         Output::Clear
     );
     let long = "a".repeat(10_000);
@@ -142,7 +152,7 @@ fn console_runs_only_listed_commands() {
     ] {
         assert!(
             matches!(
-                console::run(&core, LanState::Off, BluetoothState::Off, 0, command),
+                console::run(&core, LanState::Off, BluetoothState::Off, &[], command),
                 Output::Rejected(_)
             ),
             "{command}"
