@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::{
     AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION,
     console::{self, Output},
-    files::{Checked, FileList, Getting, Picture, Stored, Upload},
+    files::{Checked, FileList, Getting, Picture, Stored, To, Upload},
     groups::{self, Group, GroupMessage, parse_group},
     messaging::{self, Peer, SharedPlace, hex, parse_key},
     search::{Found, Search},
@@ -75,8 +75,9 @@ struct Link {
     offered: RefCell<HashSet<Id>>,
     /// The file that arrives, or is being checked, now.
     getting: RefCell<Option<Getting>>,
-    /// When the other device last said that its person is writing to us.
-    typing: Cell<Option<Instant>>,
+    /// When the other device last said that its person is writing to us, and in
+    /// which group, if it is one.
+    typing: Cell<Option<(Option<Id>, Instant)>>,
 }
 
 /// What handling one packet led to.
@@ -151,6 +152,8 @@ pub struct Nearby {
     pub route: Route,
     /// Writing a message to us now.
     pub typing: bool,
+    /// Writing a message in this group now.
+    pub typing_in: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -238,15 +241,17 @@ impl Node {
         let mut nearby: Vec<_> = state
             .links
             .values()
-            .map(|link| Nearby {
+            .map(|link| {
+                let typing = link.typing.get();
+                (link, typing.filter(|(_, at)| at.elapsed() < TYPING_FOR))
+            })
+            .map(|(link, typing)| Nearby {
                 id: hex(link.peer.key.as_bytes()),
                 username: link.peer.username.clone(),
                 short_code: link.peer.key.short_code(),
                 route: link.route,
-                typing: link
-                    .typing
-                    .get()
-                    .is_some_and(|at| at.elapsed() < TYPING_FOR),
+                typing: matches!(typing, Some((None, _))),
+                typing_in: typing.and_then(|(group, _)| group).map(|group| hex(&group)),
             })
             .collect();
         nearby.sort_by(|a, b| (&a.username, &a.id).cmp(&(&b.username, &b.id)));
@@ -525,11 +530,21 @@ impl Node {
         state.pump(&key)
     }
 
-    /// Tells a linked contact that the person is writing, or stopped. This is
-    /// never stored, and never sent through others.
+    /// Tells a linked contact, or those in a group, that the person is writing,
+    /// or stopped. This is never stored, and never sent through others.
     pub fn typing(&self, id: &str, now: bool) -> Result<(), CoreError> {
-        let key = parse_key(id)?;
         let state = self.state();
+        if let Ok(group) = parse_group(id) {
+            if state.core.shows_typing()? {
+                for key in state.core.group_receivers(&group)?.1 {
+                    if let Some(link) = state.links.get(&key) {
+                        link.send(Packet::GroupTyping(group, now));
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let key = parse_key(id)?;
         if let Some(link) = state.links.get(&key)
             && state.core.shows_typing()?
             && state.core.is_added(&key)?
@@ -547,7 +562,10 @@ impl Node {
     pub fn delete_messages(&self, id: &str) -> Result<(), CoreError> {
         let state = self.state();
         match parse_group(id) {
-            Ok(group) => state.core.delete_group_messages(&group),
+            Ok(group) => {
+                state.core.delete_group_messages(&group)?;
+                state.settle()
+            }
             Err(_) => {
                 let key = parse_key(id)?;
                 if let Some(link) = state.links.get(&key) {
@@ -573,7 +591,9 @@ impl Node {
         let id = parse_group(message).map_err(|_| CoreError::NotAllowed)?;
         let state = self.state();
         if let Ok(group) = parse_group(chat) {
-            return state.core.delete_group_message(&group, &id, outgoing);
+            state.core.delete_group_message(&group, &id, outgoing)?;
+            // Someone may have to be told about a file.
+            return state.settle();
         }
         let key = parse_key(chat)?;
         if let Some(link) = state.links.get(&key) {
@@ -599,16 +619,19 @@ impl Node {
         self.0.upload.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts copying a file into the app, to offer it to a contact. Returns a
-    /// number for the next steps. Only one file is copied at a time.
+    /// Starts copying a file into the app, to offer it to a contact or a group.
+    /// Returns a number for the next steps. Only one file is copied at a time.
     pub fn begin_file(&self, id: &str, name: &str, size: u64) -> Result<u64, CoreError> {
-        let key = parse_key(id)?;
+        let to = match parse_group(id) {
+            Ok(group) => To::Group(group),
+            Err(_) => To::Contact(parse_key(id)?),
+        };
         let mut upload = self.upload();
         *upload = None;
         let mut state = self.state();
         let token = state.next_number;
         state.next_number += 1;
-        *upload = Some(state.core.begin_file(&key, name, size, token)?);
+        *upload = Some(state.core.begin_file(to, name, size, token)?);
         Ok(token)
     }
 
@@ -627,17 +650,17 @@ impl Node {
             .upload()
             .take_if(|upload| upload.token == token)
             .ok_or(CoreError::FileUnavailable)?;
-        let key = upload.contact;
         let state = self.state();
-        state.core.offer_file(upload)?;
-        state.pump(&key)
+        let people = state.core.offer_file(upload)?;
+        Self::tell(&state, people)
     }
 
     pub fn drop_file(&self, token: u64) {
         self.upload().take_if(|upload| upload.token == token);
     }
 
-    /// `accept`, `pause` or `stop`, for the file that a message offers.
+    /// `accept`, `pause` or `stop`, for the file that a message offers. For one
+    /// that we offered in a group, `id` is the group, and only `stop` is possible.
     pub fn answer_file(
         &self,
         id: &str,
@@ -645,9 +668,16 @@ impl Node {
         outgoing: bool,
         answer: &str,
     ) -> Result<(), CoreError> {
-        let key = parse_key(id)?;
         let file = parse_group(message).map_err(|_| CoreError::FileUnavailable)?;
         let state = self.state();
+        if parse_group(id).is_ok() {
+            if !outgoing || answer != "stop" {
+                return Err(CoreError::FileUnavailable);
+            }
+            let people = state.core.stop_group_file(&file)?;
+            return Self::tell(&state, people);
+        }
+        let key = parse_key(id)?;
         if let Some(link) = state.links.get(&key) {
             link.getting.borrow_mut().take_if(|now| now.id == file);
         }
@@ -947,6 +977,7 @@ impl Node {
                 for reply in received.replies {
                     link.send(reply);
                 }
+                link.offered.borrow_mut().extend(received.carried);
                 for key in received.pump {
                     state.pump(&key)?;
                 }
@@ -975,7 +1006,14 @@ impl Node {
             }
             Packet::Typing(now) => {
                 let known = state.core.is_added(&peer.key)?;
-                link.typing.set((now && known).then(Instant::now));
+                link.typing
+                    .set((now && known).then(|| (None, Instant::now())));
+            }
+            Packet::GroupTyping(group, now) => {
+                let known = state.core.is_added(&peer.key)?
+                    && state.core.may_write(&peer.key, &group, 0).is_ok();
+                link.typing
+                    .set((now && known).then(|| (Some(group), Instant::now())));
             }
             Packet::FileWant { file, first, count } => {
                 for packet in state.core.serve_file(peer, &file, first, count)? {
@@ -1062,6 +1100,16 @@ impl State {
         Ok(())
     }
 
+    /// After something ended in a group: stops what is no longer wanted, and
+    /// sends what there is to say about it.
+    fn settle(&self) -> Result<(), CoreError> {
+        for (key, link) in &self.links {
+            self.drop_ended(link)?;
+            self.pump(key)?;
+        }
+        Ok(())
+    }
+
     /// Forgets the file that arrives now if it was cancelled.
     fn drop_ended(&self, link: &Link) -> Result<(), CoreError> {
         let mut getting = link.getting.borrow_mut();
@@ -1104,11 +1152,11 @@ impl State {
     }
 
     fn offer(&self, link: &Link) -> Result<(), CoreError> {
-        let packets = self.core.offer(
-            &link.peer,
-            |key| self.links.contains_key(key),
-            &mut link.offered.borrow_mut(),
-        )?;
+        let is_linked = |key: &PublicKey| self.links.contains_key(key);
+        let mut offered = link.offered.borrow_mut();
+        let mut packets = self.core.offer(&link.peer, is_linked, &mut offered)?;
+        packets.extend(self.core.pass_on(&link.peer, is_linked, &mut offered)?);
+        drop(offered);
         for packet in packets {
             link.send(packet);
         }

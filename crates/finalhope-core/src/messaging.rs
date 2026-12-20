@@ -37,8 +37,8 @@ const MAX_REQUESTS: u32 = 100;
 const MAX_MESSAGES_PER_REQUEST: u32 = 20;
 pub(crate) const SHOWN_MESSAGES: u32 = 500;
 
-/// A message passes through one other device at most.
-const MAX_RELAYS: u32 = 1;
+/// A message passes through this many other devices at most.
+const MAX_RELAYS: u32 = 3;
 /// Given to a carrier at once. The rest follows with the next keep-alive.
 const MAX_OFFERED: usize = 100;
 /// Limits on what is carried: from one sender, and in total.
@@ -84,6 +84,8 @@ pub(crate) struct Received {
     pub news: Option<News>,
     /// People to whom something can go now.
     pub pump: Vec<PublicKey>,
+    /// We carry this now. The device that brought it has it already.
+    pub carried: Option<Id>,
 }
 
 impl From<Vec<Packet>> for Received {
@@ -92,6 +94,7 @@ impl From<Vec<Packet>> for Received {
             replies,
             news: None,
             pump: Vec::new(),
+            carried: None,
         }
     }
 }
@@ -705,14 +708,7 @@ impl Core {
         self.storage.atomically(|| {
             for row in &old {
                 if let (true, Ok(id)) = (row.file, Id::try_from(row.message_id.as_slice())) {
-                    if self
-                        .storage
-                        .file(&row.contact, row.outgoing, &id)?
-                        .is_some_and(|file| {
-                            ["offered", "getting", "paused", "no_space"]
-                                .contains(&file.state.as_str())
-                        })
-                    {
+                    if self.is_open(row)? {
                         continue;
                     }
                     self.end_file(&row.contact, row.outgoing, &id)?;
@@ -890,7 +886,45 @@ impl Core {
         Ok(packets)
     }
 
-    /// Takes an envelope from its sender, for a contact of ours.
+    /// What we carry for people who are not linked, for another carrier that may
+    /// meet them first. We keep our own copy.
+    pub(crate) fn pass_on(
+        &self,
+        carrier: &Peer,
+        is_linked: impl Fn(&PublicKey) -> bool,
+        offered: &mut HashSet<Id>,
+    ) -> Result<Vec<Packet>, CoreError> {
+        let mut packets = Vec::new();
+        if !carrier.carries || !self.relay_wanted()? || !self.is_added(&carrier.key)? {
+            return Ok(packets);
+        }
+        for (sender, message_id) in self.storage.all_carried()? {
+            if packets.len() >= MAX_OFFERED {
+                break;
+            }
+            let id = Id::try_from(message_id.as_slice()).map_err(|_| E2eeError::Damaged)?;
+            if offered.contains(&id) {
+                continue;
+            }
+            let bytes = self.storage.carried_envelope(&sender, &message_id)?;
+            let Some(Ok(envelope)) = bytes.as_deref().map(Envelope::decode) else {
+                continue;
+            };
+            let body = envelope.body();
+            let wanted = envelope.hop_limit() > 0
+                && body.sender != carrier.key
+                && body.recipient.is_some_and(|key| !is_linked(&key))
+                && self.is_added(&body.sender)?;
+            if wanted {
+                offered.insert(id);
+                packets.push(Packet::Envelope(envelope.encode()));
+            }
+        }
+        Ok(packets)
+    }
+
+    /// Takes an envelope for a contact of ours, from a contact who wrote it or
+    /// carried it here.
     fn carry(&self, peer: &Peer, envelope: &Envelope) -> Result<Received, CoreError> {
         let body = envelope.body();
         let id = body.message_id;
@@ -898,16 +932,17 @@ impl Core {
         let (Some(recipient), Ok(forwarded)) = (body.recipient, envelope.forwarded()) else {
             return refuse(Reason::Refused);
         };
-        if body.sender != peer.key
-            || recipient == peer.key
+        if recipient == peer.key
+            || body.sender == self.our_key()?
             || body.cipher_suite != CipherSuite::OneToOneV1
             || !self.relay_wanted()?
             || !self.is_added(&peer.key)?
+            || !self.is_added(&body.sender)?
             || !self.is_added(&recipient)?
         {
             return refuse(Reason::Refused);
         }
-        let sender = peer.key.as_bytes();
+        let sender = body.sender.as_bytes();
         if !self.storage.has_carried(sender, &id)? {
             let bytes = forwarded.encode();
             let full = |sender: Option<&[u8]>, (messages, size): (u32, u64)| {
@@ -931,6 +966,7 @@ impl Core {
             replies: vec![Packet::Accepted(id)],
             news: None,
             pump: vec![recipient],
+            carried: Some(id),
         })
     }
 
@@ -1184,11 +1220,11 @@ impl Core {
                     return Err(CoreError::Later);
                 }
                 Content::File(offer) => {
-                    let Some(offer) = self.receive_file(contact, &id, offer)? else {
+                    let Some(offer) = self.receive_file(contact, &id, None, offer)? else {
                         return Ok(None);
                     };
                     draft.file = Some(id);
-                    offer.encode()
+                    Content::File(offer).encode()
                 }
                 Content::FileNote { file, note } => {
                     self.receive_note(contact, &file, note)?;
@@ -1204,6 +1240,8 @@ impl Core {
                         return Err(CoreError::Later);
                     }
                     (group_news, pump) = self.receive_group(&peer.key, &content)?;
+                    // Files for someone who left are not needed any more.
+                    noted = !matches!(content, Content::GroupText { .. });
                     draft.group = Some(match &content {
                         Content::Group(state) => (state.id, None),
                         Content::GroupAnswer { group, .. } => (*group, None),
@@ -1211,6 +1249,30 @@ impl Core {
                         _ => return Ok(None),
                     });
                     content.encode()
+                }
+                Content::GroupFile {
+                    group,
+                    message,
+                    epoch,
+                    file,
+                } => {
+                    if !trusted {
+                        return Err(CoreError::Later);
+                    }
+                    group_news = Some(self.may_write(&peer.key, &group, epoch)?);
+                    let file = self.receive_file(contact, &id, Some(&message), file)?;
+                    let Some(file) = file else {
+                        return Ok(None);
+                    };
+                    draft.file = Some(id);
+                    draft.group = Some((group, Some(message)));
+                    Content::GroupFile {
+                        group,
+                        message,
+                        epoch,
+                        file,
+                    }
+                    .encode()
                 }
                 _ => return Ok(None),
             };
@@ -1264,6 +1326,7 @@ impl Core {
                 replies: vec![Packet::Accepted(id), receipt],
                 news,
                 pump,
+                carried: None,
             }),
             // Nothing was saved, so the same envelope can be opened later.
             Err(CoreError::Later) => Ok(vec![Packet::Rejected(id, Reason::Busy)].into()),

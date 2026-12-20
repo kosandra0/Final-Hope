@@ -8,7 +8,7 @@ export type Session =
   | { state: "ready"; profile: Profile }
   | { state: "identity_problem"; problem: "key_missing" | "key_unreadable" | "key_mismatch" };
 
-export type Nearby = { id: string; username: string; short_code: string; route: "bluetooth" | "lan"; typing: boolean };
+export type Nearby = { id: string; username: string; short_code: string; route: "bluetooth" | "lan"; typing: boolean; typing_in: string | null };
 
 export type Conversation = {
   id: string;
@@ -41,7 +41,7 @@ export type FileInfo = {
 };
 
 /** Files with all contacts, newest first. */
-export type FileList = { used: number; limit: number; files: { contact: string; username: string; message: Message }[] };
+export type FileList = { used: number; limit: number; files: { contact: string; chat: string; username: string; message: Message }[] };
 
 /** Where someone says they were at one moment. `accuracy_m` is null if it was typed in. */
 export type Place = { latitude: number; longitude: number; accuracy_m: number | null; taken_at_ms: number };
@@ -87,10 +87,13 @@ export type Group = {
 export type GroupMessage = {
   id: string;
   outgoing: boolean;
+  /** Who wrote it. */
+  contact: string;
   username: string;
   text: string;
   created_at_ms: number;
-  copies: { username: string; state: string }[];
+  file: FileInfo | null;
+  copies: { username: string; state: string; file: string | null }[];
 };
 
 export type Snapshot = {
@@ -192,7 +195,7 @@ const MESSAGES: Record<string, string> = {
   file_too_large: "That file is too large. The limit is 100 MB.",
   file_changed: "The file changed while it was being read. Choose it again.",
   file_unavailable: "That file can't be used now.",
-  not_a_picture: "This file isn't a picture that can be shown here. You can still save it.",
+  not_showable: "This file can't be shown here. You can still save it.",
   files_full: "Files already use 1 GB in FINAL-HOPE. Delete messages with files you no longer need.",
   no_space: "There isn't enough free space on this device.",
   group_unknown: "That group isn't on this device.",

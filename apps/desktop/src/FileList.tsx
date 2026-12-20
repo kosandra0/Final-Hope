@@ -54,13 +54,13 @@ export function FileList(props: { snapshot: Snapshot; close: () => void; onChang
           <section key={part.title}>
             <h3>{part.title}</h3>
             <ul>
-              {part.files.map(({ contact, username, message }) => (
+              {part.files.map(({ contact, chat, username, message }) => (
                 <li key={`${contact}${message.outgoing}${message.id}`}>
                   <p className="who">
                     <Avatar id={contact} name={username} />
                     <span>{message.outgoing ? `To ${username}` : `From ${username}`}, {new Date(message.created_at_ms).toLocaleDateString()}</span>
                   </p>
-                  <FileCard message={message} person={contact} link={snapshot.nearby.find(({ id }) => id === contact)} run={run} />
+                  <FileCard message={message} person={contact} chat={chat} link={snapshot.nearby.find(({ id }) => id === contact)} run={run} />
                 </li>
               ))}
             </ul>

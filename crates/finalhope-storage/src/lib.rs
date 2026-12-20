@@ -127,6 +127,10 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (contact, outgoing, message_id)
     ) STRICT;
     ",
+    // `shared`: the same for every copy of an offer to a group.
+    "
+    ALTER TABLE files ADD COLUMN shared BLOB;
+    ",
 ];
 
 mod carried;

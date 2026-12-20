@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { mayBePicture, Preview, ReceivedPicture } from "./Picture";
+import { mayBeShown, Preview, Received } from "./Picture";
 import { api, errorMessage, type Message, type Nearby, type Snapshot } from "./api";
 
 /** A whole number of the pieces that files are stored in. */
@@ -24,7 +24,7 @@ function inBase64(part: Blob): Promise<string> {
 }
 
 /** Copies the file into the app and offers it. Nothing is sent before they accept. */
-async function offer(to: string, file: File, onProgress: (done: number) => void, wanted: () => boolean) {
+export async function offer(to: string, file: File, onProgress: (done: number) => void, wanted: () => boolean) {
   const token = await api.beginFile(to, file.name, file.size);
   try {
     for (let at = 0; at < file.size && wanted(); at += PART_BYTES) {
@@ -136,7 +136,12 @@ function status(message: Message, link: Nearby | undefined): string {
 
 export function FileCard(props: {
   message: Message;
+  /** The other person, or the group for a file that we sent there. */
   person: string;
+  /** The conversation or group it is in. */
+  chat?: string;
+  /** Said instead of the usual status. */
+  status?: string;
   link: Nearby | undefined;
   run: (change: Promise<Snapshot>) => void;
 }) {
@@ -171,14 +176,14 @@ export function FileCard(props: {
       <p>
         <strong>{message.text}</strong>
         {"\n"}
-        {sizeText(file.size)} · {status(message, props.link)}
+        {sizeText(file.size)} · {props.status ?? status(message, props.link)}
       </p>
       {moving && <progress aria-label={`Progress of ${message.text}`} max={file.size} value={file.done} />}
       {!message.outgoing && file.warning && ["offered", "received"].includes(state) && (
         <p className="warning">{WARNINGS[file.warning]}</p>
       )}
-      {!message.outgoing && state === "received" && !file.warning && mayBePicture(message.text, file.size) && (
-        <ReceivedPicture person={person} message={message.id} name={message.text} />
+      {!message.outgoing && state === "received" && !file.warning && mayBeShown(message.text, file.size) && (
+        <Received person={person} message={message.id} name={message.text} />
       )}
       <div className="actions">
         {message.outgoing && state === "offered" && <button onClick={() => answer("stop")}>Cancel file</button>}
@@ -200,7 +205,7 @@ export function FileCard(props: {
       </div>
       {deleting && (
         <div className="actions">
-          <button onClick={() => props.run(api.deleteMessage(person, message.id, message.outgoing))}>Delete from this device</button>
+          <button onClick={() => props.run(api.deleteMessage(props.chat ?? person, message.id, message.outgoing))}>Delete from this device</button>
           <button onClick={() => setDeleting(false)}>Keep it</button>
         </div>
       )}

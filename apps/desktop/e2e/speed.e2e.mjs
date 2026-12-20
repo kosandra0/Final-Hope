@@ -42,8 +42,9 @@ try {
   check("the PC is asked", await eventually(async () => (await last(pc)).text === "back.bin", 60));
   await pc.invoke("answer_file", { id: (await load(pc)).conversations[0].id, message: (await last(pc)).id, outgoing: false, answer: "accept" });
   const back = Date.now();
-  const arrived = await eventually(async () => (await last(pc)).file.state === "received", 240);
+  const arrived = await eventually(async () => (await last(pc)).file.state === "received", 60 + bytes / 1000);
   check("phone to PC", arrived, `${(bytes / (Date.now() - back)).toFixed(1)} KB/s`);
+  if (!arrived) console.log("PC to PC state", JSON.stringify(await last(pc)), JSON.stringify((await load(pc)).nearby), "phone", JSON.stringify(await last(phone)), JSON.stringify((await load(phone)).nearby));
 } finally {
   await pc?.stop(); await phone?.stop();
   resetPhone();

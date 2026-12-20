@@ -19,6 +19,7 @@ use serde::Serialize;
 
 use crate::{
     Core, CoreError, Session,
+    files::FileInfo,
     messaging::{ADDED, Draft, MAX_TEXT_CHARS, News, hex, is_finished},
     now_ms,
 };
@@ -70,15 +71,21 @@ pub struct Group {
 pub struct Copy {
     pub username: String,
     pub state: String,
+    /// What became of the file there.
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GroupMessage {
     pub id: String,
     pub outgoing: bool,
+    /// Who wrote it, or who got the first copy.
+    pub contact: String,
     pub username: String,
+    /// Its text, or the name of its file.
     pub text: String,
     pub created_at_ms: i64,
+    pub file: Option<FileInfo>,
     /// For messages we sent: one entry for each person it went to.
     pub copies: Vec<Copy>,
 }
@@ -257,8 +264,11 @@ impl Core {
         if find(&state, key).is_none() {
             return Ok(Vec::new());
         }
-        self.storage
-            .atomically(|| self.drop_member(state, key, &[*key]))
+        let told = self
+            .storage
+            .atomically(|| self.drop_member(state, key, &[*key]))?;
+        self.tidy_files()?;
+        Ok(told)
     }
 
     fn drop_member(
@@ -290,7 +300,7 @@ impl Core {
                 self.give_up(&row)?;
             }
         }
-        Ok(())
+        self.stop_group_files(&state.id, |contact| joined.contains(contact))
     }
 
     /// Accepts an invitation, or declines it or leaves. When the owner leaves,
@@ -304,7 +314,7 @@ impl Core {
             (INVITED | JOINING | MEMBER, false) => LEFT,
             _ => return Err(CoreError::NotAllowed),
         };
-        self.storage.atomically(|| {
+        let told = self.storage.atomically(|| {
             if owner == ours {
                 let everyone: Vec<_> = state.members.drain(..).map(|member| member.key).collect();
                 state.epoch += 1;
@@ -323,8 +333,10 @@ impl Core {
                 joined: join,
             };
             self.notice(&owner, id, answer)?;
-            Ok(vec![owner])
-        })
+            Ok::<_, CoreError>(vec![owner])
+        })?;
+        self.tidy_files()?;
+        Ok(told)
     }
 
     pub(crate) fn queue_group_text(
@@ -338,25 +350,12 @@ impl Core {
         if text.chars().count() > MAX_TEXT_CHARS {
             return Err(CoreError::TextTooLong);
         }
-        let (row, state) = self.known_group(id)?;
-        if row.status != MEMBER {
-            return Err(CoreError::NotAllowed);
-        }
-        let ours = self.our_key()?;
-        let mut people = Vec::new();
-        for member in &state.members {
-            if member.joined && member.key != ours && self.is_added(&member.key)? {
-                people.push(member.key);
-            }
-        }
-        if people.is_empty() {
-            return Err(CoreError::GroupEmpty);
-        }
+        let (epoch, people) = self.group_receivers(id)?;
         let message = random_id().map_err(|_| E2eeError::Randomness)?;
         let content = Content::GroupText {
             group: *id,
             message,
-            epoch: state.epoch,
+            epoch,
             text: text.to_owned(),
         }
         .encode();
@@ -372,6 +371,51 @@ impl Core {
             Ok::<_, CoreError>(())
         })?;
         Ok(people)
+    }
+
+    /// The newest epoch of a group, and everyone who gets what we send to it.
+    pub(crate) fn group_receivers(&self, id: &Id) -> Result<(u64, Vec<PublicKey>), CoreError> {
+        let (row, state) = self.known_group(id)?;
+        if row.status != MEMBER {
+            return Err(CoreError::NotAllowed);
+        }
+        let ours = self.our_key()?;
+        let mut people = Vec::new();
+        for member in &state.members {
+            if member.joined && member.key != ours && self.is_added(&member.key)? {
+                people.push(member.key);
+            }
+        }
+        if people.is_empty() {
+            return Err(CoreError::GroupEmpty);
+        }
+        Ok((state.epoch, people))
+    }
+
+    /// Whether a contact may write to a group now. `epoch` is the newest state
+    /// of it that they know.
+    pub(crate) fn may_write(
+        &self,
+        sender: &PublicKey,
+        group: &Id,
+        epoch: u64,
+    ) -> Result<News, CoreError> {
+        let row = self.storage.group(group)?.ok_or(CoreError::NotAllowed)?;
+        if row.status == JOINING {
+            return Err(CoreError::Later);
+        }
+        let state = self.open_group(&row)?;
+        let joined = find(&state, sender).is_some_and(|member| member.joined);
+        match (row.status.as_str(), joined) {
+            (MEMBER, true) => Ok(News::Message),
+            (MEMBER, false) if epoch > state.epoch => Err(CoreError::Later),
+            _ => Err(CoreError::NotAllowed),
+        }
+    }
+
+    pub(crate) fn name_of_group(&self, id: &[u8]) -> Result<String, CoreError> {
+        let row = self.storage.group(id)?;
+        row.map_or(Ok(String::new()), |row| Ok(self.open_group(&row)?.name))
     }
 
     /// Something about a group from a contact. `Later` asks the sender to try
@@ -394,17 +438,7 @@ impl Core {
                 if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS {
                     return Err(CoreError::NotAllowed);
                 }
-                let row = self.storage.group(group)?.ok_or(CoreError::NotAllowed)?;
-                if row.status == JOINING {
-                    return Err(CoreError::Later);
-                }
-                let state = self.open_group(&row)?;
-                let joined = find(&state, sender).is_some_and(|member| member.joined);
-                match (row.status.as_str(), joined) {
-                    (MEMBER, true) => Ok((Some(News::Message), Vec::new())),
-                    (MEMBER, false) if *epoch > state.epoch => Err(CoreError::Later),
-                    _ => Err(CoreError::NotAllowed),
-                }
+                Ok((Some(self.may_write(sender, group, *epoch)?), Vec::new()))
             }
             _ => Err(CoreError::NotAllowed),
         }
@@ -586,32 +620,34 @@ impl Core {
             } else {
                 hex(&row.message_id)
             };
+            let file = self.file_info(&row)?;
+            let copy = Copy {
+                username: username(&row.contact),
+                state: row.state.clone(),
+                file: file.as_ref().map(|file| file.state.clone()),
+            };
             // The copies of one message are stored together.
             if let Some(last) = list.last_mut()
                 && row.outgoing
                 && last.outgoing
                 && last.id == id
             {
-                last.copies.push(Copy {
-                    username: username(&row.contact),
-                    state: row.state,
-                });
+                last.copies.push(copy);
                 continue;
             }
             list.push(GroupMessage {
                 id,
                 outgoing: row.outgoing,
+                contact: hex(&row.contact),
                 username: username(&row.contact),
                 text: self.read_text(&row)?,
                 created_at_ms: row.created_at_ms,
-                copies: if row.outgoing {
-                    vec![Copy {
-                        username: username(&row.contact),
-                        state: row.state,
-                    }]
+                file: if row.file && row.outgoing {
+                    self.shared_info(own_id)?
                 } else {
-                    Vec::new()
+                    file
                 },
+                copies: if row.outgoing { vec![copy] } else { Vec::new() },
             });
         }
         Ok(list)
@@ -633,13 +669,17 @@ impl Core {
                 if row.outgoing != outgoing || its_id != id {
                     continue;
                 }
+                if let (true, Ok(file)) = (row.file, Id::try_from(row.message_id.as_slice())) {
+                    self.end_file(&row.contact, outgoing, &file)?;
+                }
                 if outgoing && !is_finished(&row) {
                     self.give_up(&row)?;
                 }
                 self.storage.delete_message(&row)?;
             }
-            Ok(())
-        })
+            Ok::<_, CoreError>(())
+        })?;
+        self.tidy_files()
     }
 
     /// Deletes the messages of a group on this device only, and the group too if
@@ -652,12 +692,14 @@ impl Core {
                     self.give_up(&message)?;
                 }
             }
+            self.forget_group_files(id)?;
             self.storage.delete_messages(None, Some(id))?;
             if row.status == LEFT || row.status == REMOVED {
                 self.storage.delete_group(id)?;
             }
-            Ok(())
-        })
+            Ok::<_, CoreError>(())
+        })?;
+        self.tidy_files()
     }
 
     pub(crate) fn mark_group_read(&self, id: &Id) -> Result<bool, CoreError> {

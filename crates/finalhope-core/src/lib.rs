@@ -80,8 +80,8 @@ pub enum CoreError {
     FileChanged,
     #[error("the file can't be used")]
     FileUnavailable,
-    #[error("the file is not a picture that can be shown")]
-    NotAPicture,
+    #[error("the file is not one that can be shown")]
+    NotShowable,
     #[error("too much space is used by files")]
     FilesFull,
     #[error("there is not enough free space")]
@@ -140,7 +140,7 @@ impl CoreError {
             Self::FileTooLarge => "file_too_large",
             Self::FileChanged => "file_changed",
             Self::FileUnavailable => "file_unavailable",
-            Self::NotAPicture => "not_a_picture",
+            Self::NotShowable => "not_showable",
             Self::FilesFull => "files_full",
             Self::NoSpace => "no_space",
             Self::UnknownGroup => "group_unknown",

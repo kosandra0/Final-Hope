@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "./api";
 
 const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+const SOUND = /\.(webm|ogg|opus)$/i;
 const MAX_BYTES = 20 * 1024 * 1024;
 
-export const mayBePicture = (name: string, size: number) => PICTURE.test(name) && size <= MAX_BYTES;
+const mayBePicture = (name: string, size: number) => PICTURE.test(name) && size <= MAX_BYTES;
+export const mayBeShown = (name: string, size: number) => mayBePicture(name, size) || (SOUND.test(name) && size <= MAX_BYTES);
 
 /** Turns a blob into an address for `<img>`, and frees it at the end. */
 function useAddress(blob: Blob | undefined): string | undefined {
@@ -24,12 +26,18 @@ export function Preview({ file }: { file: File }) {
   return address ? <img className="picture" src={address} alt={`Preview of ${file.name}`} /> : null;
 }
 
-/** A received picture. It is opened only when the person asks for it. */
-export function ReceivedPicture({ person, message, name }: { person: string; message: string; name: string }) {
+export function Sound({ blob, name }: { blob: Blob; name: string }) {
+  const address = useAddress(blob);
+  return address ? <audio className="sound" controls src={address} aria-label={name} /> : null;
+}
+
+/** A received picture or recording. It is opened only when the person asks for it. */
+export function Received({ person, message, name }: { person: string; message: string; name: string }) {
   const [blob, setBlob] = useState<Blob>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const address = useAddress(blob);
+  const sound = SOUND.test(name);
+  const address = useAddress(sound ? undefined : blob);
 
   async function show() {
     setBusy(true);
@@ -45,9 +53,10 @@ export function ReceivedPicture({ person, message, name }: { person: string; mes
 
   return (
     <>
+      {sound && blob && <Sound blob={blob} name={name} />}
       {address && <img className="picture" src={address} alt={name} onError={() => setError("This picture can't be shown. You can still save it.")} />}
       <button disabled={busy} onClick={() => (blob ? setBlob(undefined) : void show())}>
-        {busy ? "Opening…" : blob ? "Hide picture" : "Show picture"}
+        {busy ? "Opening…" : sound ? (blob ? "Close" : "Listen") : blob ? "Hide picture" : "Show picture"}
       </button>
       {error && <p role="alert">{error}</p>}
     </>

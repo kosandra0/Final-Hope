@@ -7,6 +7,7 @@ import { Icon } from "./Icon";
 import { PlaceNote, SharePlace } from "./Location";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
+import { VoiceNote } from "./Voice";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
 import { Results } from "./Search";
@@ -48,7 +49,7 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
   const typing = (id: string) => snapshot.nearby.some((near) => near.id === id && near.typing);
 
   useEffect(() => {
-    if (!snapshot.nearby.some((near) => near.typing)) return;
+    if (!snapshot.nearby.some((near) => near.typing || near.typing_in)) return;
     const timer = setTimeout(() => void api.load().then(onChange, () => undefined), TYPING_CHECK_MS);
     return () => clearTimeout(timer);
   }, [snapshot, onChange]);
@@ -266,7 +267,7 @@ function Chat(props: {
 }) {
   const { person, snapshot } = props;
   const [error, setError] = useState<string>();
-  const [sharing, setSharing] = useState<"place" | "file">();
+  const [sharing, setSharing] = useState<"place" | "file" | "voice">();
   const log = useRef<HTMLOListElement>(null);
   const { messages, earlier } = useHistory({
     load: (limit) => api.messages(person.id, limit),
@@ -362,6 +363,13 @@ function Chat(props: {
             onSent={() => api.load().then(props.onChange)}
             close={() => setSharing(undefined)}
           />
+        ) : sharing === "voice" ? (
+          <VoiceNote
+            to={person.username}
+            id={person.id}
+            onSent={() => api.load().then(props.onChange)}
+            close={() => setSharing(undefined)}
+          />
         ) : sharing ? (
           <SharePlace
             to={person.username}
@@ -378,6 +386,7 @@ function Chat(props: {
             />
             <div className="actions extras">
               <button onClick={() => setSharing("file")}><Icon name="file" /><span>Send a file</span></button>
+              <button onClick={() => setSharing("voice")}><Icon name="voice" /><span>Voice note</span></button>
               <button onClick={() => setSharing("place")}><Icon name="place" /><span>Share a place</span></button>
             </div>
           </>

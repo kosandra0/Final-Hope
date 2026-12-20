@@ -1,4 +1,4 @@
-//! Recognises pictures that the app may show itself. Only the first bytes
+//! Recognises pictures and recordings that the app may open itself. Only the first bytes
 //! decide, never the name. The system's own decoder draws them, so anything
 //! that would need a lot of memory is refused here.
 
@@ -56,8 +56,15 @@ fn webp(bytes: &[u8]) -> Option<(u64, u64)> {
     }
 }
 
-/// The media type, if this is a picture of a reasonable size.
+/// The media type, if this is a recording, or a picture of a reasonable size.
 pub(crate) fn kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    let start = &bytes[..bytes.len().min(64)];
+    if start.starts_with(b"\x1a\x45\xdf\xa3") && start.windows(4).any(|part| part == b"webm") {
+        return Some("audio/webm");
+    }
     let (kind, (width, height)) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         ("image/png", png(bytes)?)
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -110,6 +117,8 @@ mod tests {
         let extended = webp(b"VP8X\0\0\0\0\0\0\0\0\x3f\x01\0\xef\0\0");
         assert_eq!(super::webp(&extended), Some((320, 240)));
 
+        let recording = b"\x1a\x45\xdf\xa3\x9fB\x82\x84webmB";
+        assert_eq!(kind(recording), Some("audio/webm"));
         for other in [
             b"".as_slice(),
             b"<svg>",

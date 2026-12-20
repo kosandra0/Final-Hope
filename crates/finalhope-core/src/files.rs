@@ -1,4 +1,4 @@
-//! Sending files to one contact (ADR-0022).
+//! Sending files to one contact, or to each member of a group (ADR-0022).
 //!
 //! An offer is an ordinary encrypted message with the file's name, size, hash
 //! and key. The receiver then asks for the pieces, so it can stop and go on
@@ -78,7 +78,10 @@ pub struct FileInfo {
 /// A file that was offered, and by or to whom.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FileNotice {
+    /// The person, or the group for a file that we sent there.
     pub contact: String,
+    /// The conversation or group it is in.
+    pub chat: String,
     pub username: String,
     pub message: Message,
 }
@@ -109,6 +112,12 @@ fn sealed_size(size: u64) -> u64 {
 
 fn piece_place(id: &Id, index: u64) -> Vec<u8> {
     [b"file".as_slice(), id, &index.to_be_bytes()].concat()
+}
+
+/// The ID that the pieces of a file are tied to.
+fn sealed_for(row: &FileRow) -> Result<Id, CoreError> {
+    let id = row.shared.as_ref().unwrap_or(&row.message_id);
+    Ok(Id::try_from(id.as_slice()).map_err(|_| E2eeError::Damaged)?)
 }
 
 /// A name that is safe to show and to save under, whatever the sender wrote.
@@ -253,10 +262,17 @@ fn warning(name: &str, start: &[u8]) -> Option<&'static str> {
     (!matches).then_some("mismatch")
 }
 
+/// Who a file is for.
+#[derive(Clone, Copy)]
+pub(crate) enum To {
+    Contact(PublicKey),
+    Group(Id),
+}
+
 /// A file that is being copied into the app before it is offered. What is left
 /// of it disappears when this is dropped.
 pub(crate) struct Upload {
-    pub contact: PublicKey,
+    to: To,
     pub token: u64,
     id: Id,
     name: String,
@@ -299,6 +315,7 @@ impl Upload {
 /// The file that a link is receiving now.
 pub(crate) struct Getting {
     pub id: Id,
+    sealed_for: Id,
     vault: Vault,
     file: DiskFile,
     size: u64,
@@ -352,7 +369,9 @@ impl Getting {
             return Ok(());
         }
         let sealed = &std::mem::take(&mut self.part);
-        let plain = self.vault.open(&piece_place(&self.id, self.next), sealed)?;
+        let plain = self
+            .vault
+            .open(&piece_place(&self.sealed_for, self.next), sealed)?;
         let before = self.next * PIECE_BYTES as u64;
         if plain.len() as u64 != (self.size - before).min(PIECE_BYTES as u64) {
             return Err(E2eeError::Damaged.into());
@@ -368,6 +387,7 @@ impl Getting {
 /// Everything needed to read a stored file without holding up the app.
 pub(crate) struct Stored {
     pub id: Id,
+    sealed_for: Id,
     pub name: String,
     file: File,
     path: PathBuf,
@@ -385,13 +405,13 @@ impl Stored {
     /// The picture in this file, if it is one that can be shown.
     pub fn picture(&self) -> Result<Picture, CoreError> {
         if self.file.size > picture::MAX_SHOWN_BYTES {
-            return Err(CoreError::NotAPicture);
+            return Err(CoreError::NotShowable);
         }
         let mut bytes = Vec::new();
         let Checked::Good = self.read_into(&mut bytes)? else {
             return Err(CoreError::FileUnavailable);
         };
-        let kind = picture::kind(&bytes).ok_or(CoreError::NotAPicture)?;
+        let kind = picture::kind(&bytes).ok_or(CoreError::NotShowable)?;
         Ok(Picture { kind, bytes })
     }
 
@@ -403,10 +423,11 @@ impl Stored {
         for index in 0..pieces(self.file.size) {
             let mut sealed = Vec::with_capacity(SEALED_BYTES as usize);
             let read = (&mut from).take(SEALED_BYTES).read_to_end(&mut sealed);
-            let Some(plain) = read
-                .ok()
-                .and_then(|_| vault.open(&piece_place(&self.id, index), &sealed).ok())
-            else {
+            let Some(plain) = read.ok().and_then(|_| {
+                vault
+                    .open(&piece_place(&self.sealed_for, index), &sealed)
+                    .ok()
+            }) else {
                 return Ok(Checked::Broken(index));
             };
             hasher.update(&plain);
@@ -421,10 +442,14 @@ impl Stored {
 }
 
 impl Core {
-    fn file_path(&self, contact: &[u8], outgoing: bool, id: &[u8]) -> PathBuf {
-        let way = if outgoing { "out" } else { "in" };
-        self.files
-            .join(format!("{way}-{}-{}", hex(contact), hex(id)))
+    fn file_path(&self, row: &FileRow) -> PathBuf {
+        let id = hex(&row.message_id);
+        self.files.join(match (&row.shared, row.outgoing) {
+            // Everyone in the group gets it from the same copy.
+            (Some(shared), true) => format!("out-group-{}", hex(shared)),
+            (None, true) => format!("out-{}-{id}", hex(&row.contact)),
+            (_, false) => format!("in-{}-{id}", hex(&row.contact)),
+        })
     }
 
     /// Deletes every file that nothing needs any more.
@@ -433,7 +458,7 @@ impl Core {
             .storage
             .kept_files()?
             .iter()
-            .map(|row| self.file_path(&row.contact, row.outgoing, &row.message_id))
+            .map(|row| self.file_path(row))
             .collect();
         let Ok(entries) = fs::read_dir(&self.files) else {
             return Ok(());
@@ -465,21 +490,40 @@ impl Core {
     }
 
     fn used_by_files(&self) -> Result<u64, CoreError> {
-        Ok(self.storage.kept_files()?.iter().map(|row| row.size).sum())
+        let mut seen = HashSet::new();
+        let files = self.storage.kept_files()?;
+        let single = files.iter().filter(|row| seen.insert(self.file_path(row)));
+        Ok(single.map(|row| row.size).sum())
     }
 
     /// The newest files with all contacts.
     pub(crate) fn file_list(&self) -> Result<FileList, CoreError> {
         let contacts = self.storage.contacts()?;
+        let mut seen = HashSet::new();
         let mut files = Vec::new();
         for row in self.storage.file_messages(SHOWN_FILES)? {
-            if let Some(contact) = contacts.iter().find(|c| c.public_key == row.contact) {
-                files.push(FileNotice {
-                    contact: hex(&row.contact),
-                    username: contact.username.clone(),
-                    message: self.shown(&row)?,
-                });
-            }
+            let Some(contact) = contacts.iter().find(|c| c.public_key == row.contact) else {
+                continue;
+            };
+            let mut message = self.shown(&row)?;
+            let chat = hex(row.group_id.as_ref().unwrap_or(&row.contact));
+            let (contact, username) = match (&row.group_id, &row.group_message) {
+                (Some(group), Some(shared)) if row.outgoing => {
+                    if !seen.insert(shared.clone()) {
+                        continue;
+                    }
+                    message.id = hex(shared);
+                    message.file = self.shared_info(shared)?;
+                    (chat.clone(), self.name_of_group(group)?)
+                }
+                _ => (hex(&row.contact), contact.username.clone()),
+            };
+            files.push(FileNotice {
+                contact,
+                chat,
+                username,
+                message,
+            });
         }
         Ok(FileList {
             used: self.used_by_files()?,
@@ -500,17 +544,15 @@ impl Core {
         Ok(())
     }
 
-    /// Prepares to copy a file into the app, to offer it to a contact.
+    /// Prepares to copy a file into the app, to offer it to a contact or a group.
     pub(crate) fn begin_file(
         &self,
-        contact: &PublicKey,
+        to: To,
         name: &str,
         size: u64,
         token: u64,
     ) -> Result<Upload, CoreError> {
-        if !self.is_added(contact)? {
-            return Err(CoreError::UnknownContact);
-        }
+        self.receivers(to)?;
         if size == 0 {
             return Err(CoreError::FileEmpty);
         }
@@ -530,7 +572,7 @@ impl Core {
             .open(&path)
             .map_err(|_| CoreError::FileUnavailable)?;
         Ok(Upload {
-            contact: *contact,
+            to,
             token,
             id,
             name: safe_name(name),
@@ -544,47 +586,83 @@ impl Core {
         })
     }
 
-    /// Offers a file that was copied completely.
-    pub(crate) fn offer_file(&self, mut upload: Upload) -> Result<(), CoreError> {
+    fn receivers(&self, to: To) -> Result<Vec<PublicKey>, CoreError> {
+        match to {
+            To::Contact(key) if self.is_added(&key)? => Ok(vec![key]),
+            To::Contact(_) => Err(CoreError::UnknownContact),
+            To::Group(group) => Ok(self.group_receivers(&group)?.1),
+        }
+    }
+
+    /// Offers a file that was copied completely. Returns to whom.
+    pub(crate) fn offer_file(&self, mut upload: Upload) -> Result<Vec<PublicKey>, CoreError> {
         if upload.written != upload.size {
             return Err(CoreError::FileChanged);
         }
-        if !self.is_added(&upload.contact)? {
-            return Err(CoreError::UnknownContact);
-        }
+        let people = self.receivers(upload.to)?;
         if let Some(file) = upload.file.take() {
             file.sync_all().map_err(|_| CoreError::NoSpace)?;
         }
-        let contact = upload.contact.as_bytes();
-        let path = self.file_path(contact, true, &upload.id);
-        fs::rename(&upload.path, &path).map_err(|_| CoreError::FileUnavailable)?;
-        let offer = Content::File(File {
+        let file = File {
             name: upload.name.clone(),
             size: upload.size,
             hash: upload.hasher.clone().finalize().into(),
             key: upload.key,
-        });
-        let draft = Draft {
-            file: Some(upload.id),
-            ..Draft::default()
         };
         let now = now_ms();
+        let mut row = FileRow {
+            contact: people
+                .first()
+                .map_or(Vec::new(), |key| key.as_bytes().to_vec()),
+            outgoing: true,
+            message_id: upload.id.to_vec(),
+            shared: None,
+            size: upload.size,
+            state: OFFERED.into(),
+            warning: String::new(),
+            created_at_ms: now,
+        };
+        let (offer, group) = match upload.to {
+            To::Contact(_) => (Content::File(file), None),
+            To::Group(group) => {
+                row.shared = Some(upload.id.to_vec());
+                let content = Content::GroupFile {
+                    group,
+                    message: upload.id,
+                    epoch: self.group_receivers(&group)?.0,
+                    file,
+                };
+                (content, Some((group, Some(upload.id))))
+            }
+        };
+        let offer = offer.encode();
+        let path = self.file_path(&row);
+        fs::rename(&upload.path, &path).map_err(|_| CoreError::FileUnavailable)?;
         let saved = self.storage.atomically(|| {
-            self.storage.add_file(&FileRow {
-                contact: contact.to_vec(),
-                outgoing: true,
-                message_id: upload.id.to_vec(),
-                size: upload.size,
-                state: OFFERED.into(),
-                warning: String::new(),
-                created_at_ms: now,
-            })?;
-            self.queue(contact, &offer.encode(), &draft, now)
+            for key in &people {
+                let id = match group {
+                    Some(_) => random_id().map_err(|_| E2eeError::Randomness)?,
+                    None => upload.id,
+                };
+                self.storage.add_file(&FileRow {
+                    contact: key.as_bytes().to_vec(),
+                    message_id: id.to_vec(),
+                    ..row.clone()
+                })?;
+                let draft = Draft {
+                    file: Some(id),
+                    group,
+                    ..Draft::default()
+                };
+                self.queue(key.as_bytes(), &offer, &draft, now)?;
+            }
+            Ok::<_, CoreError>(())
         });
-        if saved.is_err() {
+        if let Err(error) = saved {
             let _ = fs::remove_file(path);
+            return Err(error);
         }
-        saved
+        Ok(people)
     }
 
     fn note(&self, contact: &[u8], file: &Id, note: FileNote) -> Result<(), CoreError> {
@@ -602,8 +680,9 @@ impl Core {
         &self,
         contact: &[u8],
         id: &Id,
+        shared: Option<&Id>,
         offer: File,
-    ) -> Result<Option<Content>, CoreError> {
+    ) -> Result<Option<File>, CoreError> {
         if offer.size == 0 || offer.size > MAX_FILE_BYTES {
             return Ok(None);
         }
@@ -618,12 +697,13 @@ impl Core {
             contact: contact.to_vec(),
             outgoing: false,
             message_id: id.to_vec(),
+            shared: shared.map(|shared| shared.to_vec()),
             size: offer.size,
             state: OFFERED.into(),
             warning: warning(&offer.name, &[]).unwrap_or_default().into(),
             created_at_ms: now_ms(),
         })?;
-        Ok(Some(Content::File(offer)))
+        Ok(Some(offer))
     }
 
     /// The other device says what became of a file.
@@ -700,9 +780,69 @@ impl Core {
     /// Ends every file with a contact, because the conversation is deleted.
     pub(crate) fn end_files(&self, contact: &[u8]) -> Result<(), CoreError> {
         for row in self.storage.files_with(contact)? {
-            self.say_ended(&row)?;
+            if row.shared.is_none() {
+                self.say_ended(&row)?;
+                self.storage.forget_file(&row)?;
+            }
         }
-        Ok(self.storage.forget_files(contact)?)
+        Ok(())
+    }
+
+    /// The group's messages are deleted, so its files are too.
+    pub(crate) fn forget_group_files(&self, group: &Id) -> Result<(), CoreError> {
+        for row in self.storage.group_files(group)? {
+            self.say_ended(&row)?;
+            self.storage.forget_file(&row)?;
+        }
+        Ok(())
+    }
+
+    /// Takes back our offers to those who are no longer in the group.
+    pub(crate) fn stop_group_files(
+        &self,
+        group: &Id,
+        is_in: impl Fn(&[u8]) -> bool,
+    ) -> Result<(), CoreError> {
+        for row in self.storage.group_files(group)? {
+            if row.outgoing && !is_in(&row.contact) {
+                self.take_back(&row)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn take_back(&self, row: &FileRow) -> Result<(), CoreError> {
+        if row.state == OFFERED {
+            self.storage.set_file(row, CANCELLED)?;
+            self.cancel(row)?;
+        }
+        Ok(())
+    }
+
+    /// Takes back a file that we offered in a group. Returns who to tell.
+    pub(crate) fn stop_group_file(&self, shared: &Id) -> Result<Vec<PublicKey>, CoreError> {
+        let rows = self.storage.shared_files(shared)?;
+        self.storage
+            .atomically(|| rows.iter().try_for_each(|row| self.take_back(row)))?;
+        self.tidy_files()?;
+        let people = rows.iter().filter(|row| row.state == OFFERED);
+        Ok(people
+            .filter_map(|row| PublicKey::from_bytes(&row.contact))
+            .collect())
+    }
+
+    /// Whether the file of a message, or any copy of it, is not finished.
+    pub(crate) fn is_open(&self, message: &MessageRow) -> Result<bool, CoreError> {
+        let rows = match &message.group_message {
+            Some(shared) if message.outgoing => self.storage.shared_files(shared)?,
+            _ => self
+                .storage
+                .file(&message.contact, message.outgoing, &message.message_id)?
+                .into_iter()
+                .collect(),
+        };
+        let open = [OFFERED, GETTING, PAUSED, NO_SPACE];
+        Ok(rows.iter().any(|row| open.contains(&row.state.as_str())))
     }
 
     /// The same for one file, because its message is deleted.
@@ -748,7 +888,7 @@ impl Core {
         let place = message_place(&message.contact, message.outgoing, &message.message_id);
         let plain = self.unlocked()?.vault.open(&place, &message.sealed)?;
         match Content::decode(&plain) {
-            Some(Content::File(file)) => Ok(file),
+            Some(Content::File(file) | Content::GroupFile { file, .. }) => Ok(file),
             _ => Err(E2eeError::Damaged.into()),
         }
     }
@@ -764,9 +904,25 @@ impl Core {
         let row = self
             .storage
             .file(&message.contact, message.outgoing, &message.message_id)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
+        row.map(|row| self.info(row)).transpose()
+    }
+
+    /// One answer for all copies of a file that we offered in a group.
+    pub(crate) fn shared_info(&self, shared: &[u8]) -> Result<Option<FileInfo>, CoreError> {
+        let rows = self.storage.shared_files(shared)?;
+        let mut files = rows
+            .into_iter()
+            .map(|row| self.info(row))
+            .collect::<Result<Vec<_>, _>>()?;
+        let order = [CANCELLED, DECLINED, RECEIVED, OFFERED];
+        files.sort_by_key(|file| {
+            let place = order.iter().position(|state| *state == file.state);
+            (place, file.done)
+        });
+        Ok(files.pop())
+    }
+
+    fn info(&self, row: FileRow) -> Result<FileInfo, CoreError> {
         let done = match (row.outgoing, row.state.as_str()) {
             (_, RECEIVED) => row.size,
             (true, _) => Id::try_from(row.message_id.as_slice())
@@ -774,13 +930,13 @@ impl Core {
                 .and_then(|id| self.served.borrow().get(&id).copied())
                 .unwrap_or(0),
             (false, GETTING | PAUSED | NO_SPACE) => {
-                let path = self.file_path(&row.contact, false, &row.message_id);
+                let path = self.file_path(&row);
                 let here = fs::metadata(path).map_or(0, |meta| meta.len());
                 (here / SEALED_BYTES * PIECE_BYTES as u64).min(row.size)
             }
             _ => 0,
         };
-        Ok(Some(FileInfo {
+        Ok(FileInfo {
             size: row.size,
             done,
             warning: ["program", "mismatch"]
@@ -788,7 +944,7 @@ impl Core {
                 .find(|warning| *warning == row.warning),
             needs_wifi: row.size > MAX_BLUETOOTH_BYTES,
             state: row.state,
-        }))
+        })
     }
 
     /// The next file to fetch from a linked contact.
@@ -810,11 +966,12 @@ impl Core {
         let id = Id::try_from(row.message_id.as_slice()).map_err(|_| E2eeError::Damaged)?;
         let message = self.storage.message(contact, false, &id)?;
         let offer = self.read_offer(&message.ok_or(CoreError::FileUnavailable)?)?;
-        match self.open_partial(contact, &id, row.size) {
+        match self.open_partial(row) {
             Ok((file, next)) => {
                 let window = if bluetooth { WINDOW_BLUETOOTH } else { WINDOW };
                 Ok(Some(Getting {
                     id,
+                    sealed_for: sealed_for(row)?,
                     vault: Vault::new(&offer.key),
                     file,
                     size: row.size,
@@ -833,15 +990,15 @@ impl Core {
     }
 
     /// Opens what is already here, without a piece that was cut off.
-    fn open_partial(&self, contact: &[u8], id: &Id, size: u64) -> std::io::Result<(DiskFile, u64)> {
+    fn open_partial(&self, row: &FileRow) -> std::io::Result<(DiskFile, u64)> {
         let mut file = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.file_path(contact, false, id))?;
+            .open(self.file_path(row))?;
         // If all of it seems to be here, the app stopped before it was checked.
         // The last piece is then fetched again, and its arrival starts the check.
-        let next = (file.metadata()?.len() / SEALED_BYTES).min(pieces(size) - 1);
+        let next = (file.metadata()?.len() / SEALED_BYTES).min(pieces(row.size) - 1);
         file.set_len(next * SEALED_BYTES)?;
         file.seek(SeekFrom::End(0))?;
         Ok((file, next))
@@ -903,15 +1060,16 @@ impl Core {
         let wanted = if to_save { RECEIVED } else { GETTING };
         let row = self.storage.file(contact, false, id)?;
         let message = self.storage.message(contact, false, id)?;
-        let (Some(_), Some(message)) = (row.filter(|row| row.state == wanted), message) else {
+        let (Some(row), Some(message)) = (row.filter(|row| row.state == wanted), message) else {
             return Err(CoreError::FileUnavailable);
         };
         let file = self.read_offer(&message)?;
         Ok(Stored {
             id: *id,
+            sealed_for: sealed_for(&row)?,
             name: file.name.clone(),
             file,
-            path: self.file_path(contact, false, id),
+            path: self.file_path(&row),
         })
     }
 
@@ -959,7 +1117,8 @@ impl Core {
         DiskFile::open(&stored.path)
             .and_then(|file| file.take(SEALED_BYTES).read_to_end(&mut sealed))
             .map_err(|_| CoreError::FileUnavailable)?;
-        let plain = Vault::new(&stored.file.key).open(&piece_place(&stored.id, 0), &sealed)?;
+        let plain =
+            Vault::new(&stored.file.key).open(&piece_place(&stored.sealed_for, 0), &sealed)?;
         Ok(plain[..plain.len().min(16)].to_vec())
     }
 
@@ -996,7 +1155,7 @@ impl Core {
             }
             Ok::<_, std::io::Error>(packets)
         };
-        let Ok(packets) = read(&self.file_path(contact, true, id)) else {
+        let Ok(packets) = read(&self.file_path(&row)) else {
             // Our own copy is lost, so this can never end well.
             self.storage.set_file(&row, CANCELLED)?;
             return Ok(vec![Packet::FileGone(*id)]);

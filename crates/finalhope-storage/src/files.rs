@@ -13,13 +13,16 @@ pub struct FileRow {
     pub outgoing: bool,
     /// The message that offered it.
     pub message_id: Vec<u8>,
+    /// The same for every copy of an offer to a group.
+    pub shared: Option<Vec<u8>>,
     pub size: u64,
     pub state: String,
     pub warning: String,
     pub created_at_ms: i64,
 }
 
-const COLUMNS: &str = "contact, outgoing, message_id, size, state, warning, created_at_ms";
+const COLUMNS: &str = "contact, outgoing, message_id, size, state, warning, created_at_ms,
+    shared";
 
 fn file(row: &Row) -> rusqlite::Result<FileRow> {
     Ok(FileRow {
@@ -30,14 +33,16 @@ fn file(row: &Row) -> rusqlite::Result<FileRow> {
         state: row.get(4)?,
         warning: row.get(5)?,
         created_at_ms: row.get(6)?,
+        shared: row.get(7)?,
     })
 }
 
 impl Storage {
     pub fn add_file(&self, row: &FileRow) -> Result<()> {
         self.change(
-            "INSERT INTO files (contact, outgoing, message_id, size, state, warning, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO files
+             (contact, outgoing, message_id, size, state, warning, created_at_ms, shared)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 row.contact,
                 row.outgoing,
@@ -45,7 +50,8 @@ impl Storage {
                 i64::try_from(row.size).unwrap_or(i64::MAX),
                 row.state,
                 row.warning,
-                row.created_at_ms
+                row.created_at_ms,
+                row.shared
             ],
         )?;
         Ok(())
@@ -125,8 +131,23 @@ impl Storage {
         Ok(())
     }
 
-    pub fn forget_files(&self, contact: &[u8]) -> Result<()> {
-        self.change("DELETE FROM files WHERE contact = ?1", [contact])?;
-        Ok(())
+    /// Our offers of one file to the people in a group.
+    pub fn shared_files(&self, shared: &[u8]) -> Result<Vec<FileRow>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM files WHERE outgoing = 1 AND shared = ?1 ORDER BY rowid"
+        );
+        self.list(&sql, [shared], file)
+    }
+
+    /// Every file that was offered in a group, in either direction.
+    pub fn group_files(&self, group: &[u8]) -> Result<Vec<FileRow>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM files WHERE shared IS NOT NULL AND EXISTS (
+                SELECT 1 FROM messages WHERE messages.contact = files.contact
+                AND messages.outgoing = files.outgoing
+                AND messages.message_id = files.message_id AND messages.group_id = ?1)
+             ORDER BY rowid"
+        );
+        self.list(&sql, [group], file)
     }
 }

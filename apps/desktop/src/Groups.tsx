@@ -2,8 +2,10 @@ import { type FormEvent, Fragment, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { Bubble } from "./Bubble";
 import { useHistory } from "./history";
+import { FileCard, SendFile } from "./Files";
+import { VoiceNote } from "./Voice";
 import { DayLine, DeleteMessages, MessageForm, MuteButton, STATES } from "./Messages";
-import { api, errorMessage, type Group, type GroupMessage, type Snapshot } from "./api";
+import { api, errorMessage, type Group, type GroupMessage, type Message, type Snapshot } from "./api";
 
 /** What a group's status means for the person using this device. */
 export const GROUP_STATUS: Record<Group["status"], string> = {
@@ -78,6 +80,24 @@ function delivery(message: GroupMessage): string {
   return `Delivered to ${done} of ${message.copies.length}`;
 }
 
+const FILE_STATES: Record<string, string> = {
+  received: "has all of it",
+  declined: "declined it",
+  cancelled: "no longer offered",
+};
+
+/** The same form as a message to one person, for showing its file. */
+function single(message: GroupMessage): Message {
+  const there = message.copies.some(({ state }) => state === "delivered");
+  return { ...message, state: !message.outgoing || there ? "delivered" : "queued", alert: null, place: null };
+}
+
+function fileStatus(message: GroupMessage): string | undefined {
+  if (!message.outgoing || message.file?.state === "cancelled") return undefined;
+  const done = message.copies.filter(({ file }) => file === "received").length;
+  return `${done} of ${message.copies.length} have all of it`;
+}
+
 export function GroupChat(props: {
   group: Group;
   /** A message to show first. */
@@ -89,6 +109,7 @@ export function GroupChat(props: {
   const { group, snapshot } = props;
   const [error, setError] = useState<string>();
   const [leaving, setLeaving] = useState(false);
+  const [sharing, setSharing] = useState<"file" | "voice">();
   const log = useRef<HTMLOListElement>(null);
   const { messages, earlier } = useHistory({
     load: (limit) => api.groupMessages(group.id, limit),
@@ -105,6 +126,7 @@ export function GroupChat(props: {
   };
 
   const inside = group.status === "member";
+  const typing = snapshot.nearby.filter((near) => near.typing_in === group.id).map(({ username }) => username);
   const others = group.members.filter(({ ourselves }) => !ourselves);
   const reachable = others.filter(({ joined, contact }) => joined && contact);
   const unreachable = others.filter(({ joined, contact }) => joined && !contact);
@@ -120,7 +142,8 @@ export function GroupChat(props: {
         <div>
           <h2>{group.name}</h2>
           <p className="muted">
-            {GROUP_STATUS[group.status] || `${group.members.filter(({ joined }) => joined).length} in the group`}
+            <span role="status">{typing.length > 0 && `${typing.join(", ")} ${typing.length > 1 ? "are" : "is"} typing…`}</span>
+            {typing.length === 0 && (GROUP_STATUS[group.status] || `${group.members.filter(({ joined }) => joined).length} in the group`)}
           </p>
         </div>
       </header>
@@ -198,9 +221,22 @@ export function GroupChat(props: {
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
             <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
               {!message.outgoing && <span className="muted">{message.username}</span>}
-              <Bubble copy={message.text} onDelete={() => run(api.deleteMessage(group.id, message.id, message.outgoing))}>
-                {message.text}
-              </Bubble>
+              {message.file ? (
+                <div className="bubble">
+                  <FileCard
+                    message={single(message)}
+                    person={message.outgoing ? group.id : message.contact}
+                    chat={group.id}
+                    status={fileStatus(message)}
+                    link={snapshot.nearby.find(({ id }) => id === message.contact)}
+                    run={run}
+                  />
+                </div>
+              ) : (
+                <Bubble copy={message.text} onDelete={() => run(api.deleteMessage(group.id, message.id, message.outgoing))}>
+                  {message.text}
+                </Bubble>
+              )}
               <span className="muted">
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </span>
@@ -208,8 +244,8 @@ export function GroupChat(props: {
                 <details className="copies">
                   <summary className="muted">{delivery(message)}</summary>
                   <ul>
-                    {message.copies.map(({ username, state }, index) => (
-                      <li key={index}>{username}: {STATES[state] ?? state}</li>
+                    {message.copies.map(({ username, state, file }, index) => (
+                      <li key={index}>{username}: {(file && FILE_STATES[file]) || (STATES[state] ?? state)}</li>
                     ))}
                   </ul>
                 </details>
@@ -221,11 +257,26 @@ export function GroupChat(props: {
       <p className="error" role="alert">{error}</p>
       {inside && reachable.length === 0 && <p className="muted">Nobody else has joined yet.</p>}
       {inside && reachable.length > 0 && (
-        <MessageForm
-          send={(text) => api.sendGroupText(group.id, text)}
-          onSent={props.onChange}
-          onError={setError}
-        />
+        sharing ? (
+          sharing === "voice" ? (
+            <VoiceNote to="the group" id={group.id} onSent={() => api.load().then(props.onChange)} close={() => setSharing(undefined)} />
+          ) : (
+            <SendFile to="the group" id={group.id} onSent={() => api.load().then(props.onChange)} close={() => setSharing(undefined)} />
+          )
+        ) : (
+          <>
+            <MessageForm
+              send={(text) => api.sendGroupText(group.id, text)}
+              onSent={props.onChange}
+              onError={setError}
+              onTyping={(now) => void api.typing(group.id, now).catch(() => undefined)}
+            />
+            <div className="actions extras">
+              <button onClick={() => setSharing("file")}><Icon name="file" /><span>Send a file</span></button>
+              <button onClick={() => setSharing("voice")}><Icon name="voice" /><span>Voice note</span></button>
+            </div>
+          </>
+        )
       )}
     </section>
   );

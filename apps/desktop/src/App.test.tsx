@@ -174,7 +174,7 @@ test("console survives browsers where scrollIntoView returns a promise", async (
 });
 
 test("local Wi-Fi is turned on by the person, and a nearby device can be added", async () => {
-  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "lan" as const, typing: false };
+  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "lan" as const, typing: false, typing_in: null };
   const on = snapshot(ready, false, { lan: "on", nearby: [near] });
   const added = { ...on, conversations: [bobby] };
   const turnOn = vi.fn(() => on);
@@ -256,7 +256,7 @@ test("requests must be accepted, and blocked people can't be written to", async 
 });
 
 test("Bluetooth problems are explained, and the route is shown", async () => {
-  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "bluetooth" as const, typing: false };
+  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "bluetooth" as const, typing: false, typing_in: null };
   const turn = vi.fn(({ enabled }: Record<string, unknown>) =>
     snapshot(ready, false, enabled ? { bluetooth: "turned_off" } : {}),
   );
@@ -371,8 +371,8 @@ test("a group is made from chosen contacts, and sending shows each delivery", as
     return street.id;
   });
   const send = vi.fn(({ text }: Record<string, unknown>) => {
-    const copies = [{ username: "bobby", state: "delivered" }, { username: "dave", state: "queued" }];
-    sent = [{ id: "1", outgoing: true, username: "bobby", text: String(text), created_at_ms: 1, copies }];
+    const copies = [{ username: "bobby", state: "delivered", file: null }, { username: "dave", state: "queued", file: null }];
+    sent = [{ id: "1", outgoing: true, username: "bobby", text: String(text), created_at_ms: 1, contact: "b0b", file: null, copies }];
   });
   backend({
     load: () => snapshot(ready, false, { conversations: [bobby], groups }),
@@ -524,7 +524,7 @@ test("typing is shown to a contact, and theirs is shown here", async () => {
     load: () =>
       snapshot(ready, false, {
         conversations: [bobby],
-        nearby: [{ id: "b0b", username: "bobby", short_code: "BBBB", route: "lan", typing: theirs }],
+        nearby: [{ id: "b0b", username: "bobby", short_code: "BBBB", route: "lan", typing: theirs, typing_in: null }],
       }),
     messages: () => [],
     send_text: () => undefined,
@@ -615,7 +615,7 @@ test("a received picture is opened only on request, and a message can be deleted
   backend({
     load: () => snapshot(ready, false, { conversations: [bobby] }),
     messages: () => messages,
-    files: () => ({ used: 1000, limit: 2_000_000, files: [{ contact: "b0b", username: "bobby", message: cat }] }),
+    files: () => ({ used: 1000, limit: 2_000_000, files: [{ contact: "b0b", chat: "b0b", username: "bobby", message: cat }] }),
     picture,
     delete_message: remove,
   });
@@ -648,4 +648,76 @@ test("old messages are deleted only after a clear question", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Delete older messages" }));
   expect(keep).toHaveBeenCalledWith({ days: 30 });
   expect((screen.getByLabelText("Keep messages on this device") as HTMLSelectElement).value).toBe("30");
+});
+
+test("a voice note is recorded only on request, heard first, and sent as a file", async () => {
+  URL.createObjectURL = vi.fn(() => "blob:made");
+  URL.revokeObjectURL = vi.fn();
+  const track = { stop: vi.fn() };
+  const ask = vi.fn(async () => ({ getTracks: () => [track] }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: ask } });
+  vi.stubGlobal("MediaRecorder", class {
+    state = "inactive";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob(["sound"]) });
+      this.onstop?.();
+    }
+  });
+  const begin = vi.fn((_: Record<string, unknown>) => 7);
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [],
+    begin_file: begin,
+    add_file_part: () => null,
+    finish_file: () => null,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Voice note" }));
+  expect(ask).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
+  expect(await screen.findByText("Recording 0:00")).toBeTruthy();
+  // Leaving the app ends the recording.
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  hidden.mockRestore();
+  expect(track.stop).toHaveBeenCalled();
+  expect(await screen.findByLabelText("Your recording")).toBeTruthy();
+  expect(begin).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Send voice note" }));
+  await screen.findByLabelText("Message");
+  expect(begin.mock.calls[0]![0]).toMatchObject({ id: "b0b", name: expect.stringMatching(/^Voice note [-0-9 .]+\.webm$/), size: 5 });
+  vi.unstubAllGlobals();
+});
+
+test("a file in a group shows who has it, and can be taken back", async () => {
+  const file = { size: 2_000_000, state: "offered", done: 0, warning: null, needs_wifi: true };
+  const own = {
+    id: "f1", outgoing: true, contact: "b0b", username: "bobby", text: "map.pdf", created_at_ms: 1, file,
+    copies: [
+      { username: "bobby", state: "delivered", file: "received" },
+      { username: "carol", state: "queued", file: "offered" },
+    ],
+  };
+  const theirs = { ...own, id: "f2", outgoing: false, text: "list.txt", copies: [] };
+  const groups = [{ ...street, members: street.members.map((member) => ({ ...member, contact: true, joined: true })) }];
+  const nearby = [{ id: "b0b", username: "bobby", short_code: "BBBB", route: "lan" as const, typing: false, typing_in: "9r0" }];
+  const answer = vi.fn((_: Record<string, unknown>) => snapshot(ready, false, { groups, nearby }));
+  backend({ load: () => snapshot(ready, false, { groups, nearby }), group_messages: () => [own, theirs], answer_file: answer });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /Street/ }));
+  expect(await screen.findByText(/1 of 2 have all of it/)).toBeTruthy();
+  expect(screen.getByText("bobby is typing…")).toBeTruthy();
+  expect(screen.getByText("bobby: has all of it")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel file" }));
+  expect(answer).toHaveBeenLastCalledWith({ id: "9r0", message: "f1", outgoing: true, answer: "stop" });
+  await userEvent.click(screen.getByRole("button", { name: "Accept file" }));
+  expect(answer).toHaveBeenLastCalledWith({ id: "b0b", message: "f2", outgoing: false, answer: "accept" });
+  expect(screen.getByRole("button", { name: "Voice note" })).toBeTruthy();
 });

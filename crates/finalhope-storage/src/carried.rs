@@ -53,6 +53,16 @@ impl Storage {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The sender and ID of everything that waits, oldest expiry first.
+    pub fn all_carried(&self) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        self.list(
+            "SELECT sender, message_id FROM carried
+             WHERE envelope IS NOT NULL ORDER BY expires_at_ms, rowid",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
     pub fn carried_envelope(&self, sender: &[u8], message_id: &[u8]) -> Result<Option<Vec<u8>>> {
         Ok(self
             .connection

@@ -15,7 +15,7 @@ use windows::{
             GattLocalCharacteristicParameters, GattProtocolError, GattServiceProvider,
             GattServiceProviderAdvertisementStatus,
             GattServiceProviderAdvertisementStatusChangedEventArgs,
-            GattServiceProviderAdvertisingParameters, GattSubscribedClient, GattWriteOption,
+            GattServiceProviderAdvertisingParameters, GattSubscribedClient,
             GattWriteRequestedEventArgs,
         },
     },
@@ -79,12 +79,9 @@ impl Peripheral {
             Some(&dialer.info()),
         )?;
         let caller = add(CALLER, GattCharacteristicProperties::Write, None)?;
-        let incoming = add(
-            TO_SERVICE,
-            GattCharacteristicProperties::Write
-                | GattCharacteristicProperties::WriteWithoutResponse,
-            None,
-        )?;
+        // Not without a response: Windows hands those over on several threads, so
+        // they can change places and break the stream.
+        let incoming = add(TO_SERVICE, GattCharacteristicProperties::Write, None)?;
         let indications = add(
             FROM_SERVICE,
             GattCharacteristicProperties::Indicate | GattCharacteristicProperties::Notify,
@@ -254,9 +251,7 @@ fn on_write(
                 let request = args.GetRequestAsync()?.join()?;
                 let whole = request.Offset()? == 0;
                 let taken = whole && take(&shared, device, &bytes(&request.Value()?)?);
-                if request.Option()? == GattWriteOption::WriteWithoutResponse {
-                    Ok(())
-                } else if taken {
+                if taken {
                     request.Respond()
                 } else {
                     request.RespondWithProtocolError(GattProtocolError::UnlikelyError()?)

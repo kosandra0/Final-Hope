@@ -1317,7 +1317,7 @@ fn received_pictures_are_shown_and_single_messages_deleted() {
     let shown = b.node.picture(&a_at_b, &list.files[1].message.id).unwrap();
     assert_eq!((shown.kind, &shown.bytes), ("image/png", &picture));
     let other = b.node.picture(&a_at_b, &list.files[0].message.id);
-    assert_eq!(other.unwrap_err().code(), "not_a_picture");
+    assert_eq!(other.unwrap_err().code(), "not_showable");
 
     let cat = &list.files[1].message.id;
     b.node.delete_message(&a_at_b, cat, false).unwrap();
@@ -1533,4 +1533,121 @@ fn only_contacts_see_that_someone_is_typing() {
     // Without another signal it ends by itself.
     thread::sleep(Duration::from_secs(7));
     assert!(!typing(&b));
+}
+
+#[test]
+fn a_message_passes_through_several_carriers() {
+    // Everyone knows everyone, but only neighbours in this row ever meet.
+    let names = ["alice", "bobby", "carol", "david", "emily"];
+    let row = names.map(Device::new);
+    for device in &row {
+        device.node.set_relay(true).unwrap();
+    }
+    for (n, one) in row.iter().enumerate() {
+        for other in &row[n + 1..] {
+            let (wire, _, _) = friends(one, other);
+            apart(&wire, [one, other]);
+        }
+    }
+    let [alice, bobby, carol, david, emily] = &row;
+    let _wires = [link(alice, bobby), link(carol, david), link(david, emily)];
+    let emily_at_alice = emily.id_at(alice);
+    alice.node.send_text(&emily_at_alice, "by foot").unwrap();
+    wait("bobby to carry it", || carried(bobby) == 1);
+    assert!(emily.texts(&alice.id_at(emily)).is_empty());
+    let _more = link(bobby, carol);
+    wait("the message to arrive", || {
+        emily.texts(&alice.id_at(emily)) == ["by foot"]
+    });
+    wait("the receipt to come back", || {
+        delivered(alice, &emily_at_alice)
+    });
+    // Those in between can't read it, and don't see a message.
+    for (device, other) in [(carol, alice), (david, alice), (carol, emily)] {
+        assert!(device.texts(&other.id_at(device)).is_empty());
+    }
+}
+
+#[test]
+fn a_file_for_a_group_is_fetched_by_each_member_who_wants_it() {
+    let [a, b, c] = ["alice", "bobby", "carol"].map(Device::new);
+    let (_ab, a_at_b, b_at_a) = friends(&a, &b);
+    let (_ac, a_at_c, c_at_a) = friends(&a, &c);
+    let (_bc, _, _) = friends(&b, &c);
+    let id = a
+        .node
+        .create_group("Street", &[b_at_a.clone(), c_at_a.clone()])
+        .unwrap();
+    wait("invitations", || {
+        status(&b, &id) == "invited" && status(&c, &id) == "invited"
+    });
+    b.node.answer_group(&id, true).unwrap();
+    c.node.answer_group(&id, true).unwrap();
+    wait("everyone to know", || {
+        [&a, &b, &c].iter().all(|device| joined(device, &id) == 3)
+    });
+    a.node.typing(&id, true).unwrap();
+    let typing = |device: &Device| {
+        let nearby = device.node.snapshot().unwrap().nearby;
+        nearby.into_iter().find_map(|near| near.typing_in)
+    };
+    wait("the typing signal", || typing(&b).as_ref() == Some(&id));
+
+    let bytes = content(300_000);
+    offer(&a, &id, "map.bin", &bytes);
+    assert_eq!(on_disk(&a).len(), 1, "one copy for everyone");
+    let last = |device: &Device| device.node.group_messages(&id).unwrap().pop();
+    wait("the offers", || {
+        last(&b).is_some_and(|m| m.file.is_some()) && last(&c).is_some_and(|m| m.file.is_some())
+    });
+    let state = |device: &Device| last(device).unwrap().file.unwrap().state;
+    let choose = |device: &Device, from: &str, answer: &str| {
+        let message = last(device).unwrap().id;
+        device.node.answer_file(from, &message, false, answer)
+    };
+    assert_eq!(last(&b).unwrap().text, "map.bin");
+    assert!(b.messages(&a_at_b).is_empty(), "not in the conversation");
+    choose(&b, &a_at_b, "accept").unwrap();
+    wait("bobby to have it", || state(&b) == "received");
+    let mut got = Vec::new();
+    b.node
+        .save_file(&a_at_b, &last(&b).unwrap().id, |_| Ok(&mut got))
+        .unwrap();
+    assert_eq!(got, bytes);
+    let copies = || {
+        let mut files: Vec<_> = last(&a)
+            .unwrap()
+            .copies
+            .into_iter()
+            .map(|c| c.file)
+            .collect();
+        files.sort();
+        files
+    };
+    let some = |state: &str| Some(state.to_owned());
+    wait("alice to know", || {
+        copies() == [some("offered"), some("received")]
+    });
+    let list = a.node.files().unwrap();
+    assert_eq!((list.files.len(), list.used), (1, 300_000));
+    assert_eq!(list.files[0].username, "Street");
+
+    // Deleting the conversation with bobby leaves the group alone.
+    b.node.delete_messages(&a_at_b).unwrap();
+    assert_eq!(state(&b), "received");
+    // Carol is removed before she took it.
+    a.node.remove_from_group(&id, &c_at_a).unwrap();
+    wait("carol to hear it", || state(&c) == "gone");
+    assert!(choose(&c, &a_at_c, "accept").is_err());
+    assert!(on_disk(&a).is_empty());
+
+    // Taken back, and deleted with the group's messages.
+    offer(&a, &id, "two.bin", &content(1_000));
+    wait("the second offer", || last(&b).unwrap().text == "two.bin");
+    let second = last(&a).unwrap().id;
+    a.node.answer_file(&id, &second, true, "stop").unwrap();
+    wait("bobby to hear it", || state(&b) == "gone");
+    assert_eq!(on_disk(&b).len(), 1);
+    b.node.delete_messages(&id).unwrap();
+    assert!(on_disk(&b).is_empty());
 }

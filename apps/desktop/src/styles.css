@@ -461,6 +461,7 @@ button {
   color: inherit;
   font: inherit;
 }
+select,
 input:not([type="checkbox"], [type="radio"]),
 textarea {
   padding: 0.6rem 0.8rem;
@@ -471,6 +472,7 @@ textarea {
   border-radius: 8px;
   transition: border-color 150ms;
 }
+select,
 input:not([type="checkbox"], [type="radio"]) {
   width: 100%;
   max-width: 24rem;
@@ -891,6 +893,12 @@ button.urgent:hover:enabled {
 }
 .log > li:not(.day, .first) {
   animation: arrive 220ms var(--fh-ease);
+}
+.sound {
+  display: block;
+  width: min(20rem, 100%);
+  height: 3rem;
+  margin: 0.35rem 0;
 }
 .picture {
   display: block;

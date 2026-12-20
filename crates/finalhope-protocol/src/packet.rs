@@ -40,6 +40,8 @@ pub enum Packet {
     FileGone(Id),
     /// The person is writing a message to us now, or stopped.
     Typing(bool),
+    /// The same in a group that both are in.
+    GroupTyping(Id, bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +97,14 @@ struct WireFilePiece {
     offset: u32,
 }
 
+#[derive(Clone, PartialEq, Message)]
+struct WireGroupTyping {
+    #[prost(bytes = "vec", tag = "1")]
+    group: Vec<u8>,
+    #[prost(bool, tag = "2")]
+    now: bool,
+}
+
 #[derive(Clone, PartialEq, prost::Oneof)]
 enum WireKind {
     #[prost(message, tag = "1")]
@@ -115,11 +125,13 @@ enum WireKind {
     FileGone(Vec<u8>),
     #[prost(bool, tag = "9")]
     Typing(bool),
+    #[prost(message, tag = "10")]
+    GroupTyping(WireGroupTyping),
 }
 
 #[derive(Clone, PartialEq, Message)]
 struct WirePacket {
-    #[prost(oneof = "WireKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "WireKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     kind: Option<WireKind>,
 }
 
@@ -160,6 +172,10 @@ impl Packet {
             }),
             Self::FileGone(id) => WireKind::FileGone(id.to_vec()),
             Self::Typing(now) => WireKind::Typing(now),
+            Self::GroupTyping(group, now) => WireKind::GroupTyping(WireGroupTyping {
+                group: group.to_vec(),
+                now,
+            }),
         };
         WirePacket { kind: Some(kind) }.encode_to_vec()
     }
@@ -197,6 +213,7 @@ impl Packet {
             },
             WireKind::FileGone(id) => Self::FileGone(id.try_into().ok()?),
             WireKind::Typing(now) => Self::Typing(now),
+            WireKind::GroupTyping(wire) => Self::GroupTyping(wire.group.try_into().ok()?, wire.now),
         })
     }
 }
@@ -229,6 +246,14 @@ pub enum Content {
     Place(Place),
     /// Offers a file. The message's ID is also the ID of the file.
     File(File),
+    /// Offers a file to everyone in a group. Each copy of this message has its
+    /// own ID, but the pieces are sealed for the shared one.
+    GroupFile {
+        group: Id,
+        message: Id,
+        epoch: u64,
+        file: File,
+    },
     /// What became of a file that was offered before.
     FileNote {
         file: Id,
@@ -423,6 +448,40 @@ struct WireFile {
     key: Vec<u8>,
 }
 
+impl From<File> for WireFile {
+    fn from(file: File) -> Self {
+        Self {
+            name: file.name,
+            size: file.size,
+            hash: file.hash.to_vec(),
+            key: file.key.to_vec(),
+        }
+    }
+}
+
+impl WireFile {
+    fn read(self) -> Option<File> {
+        Some(File {
+            name: self.name,
+            size: self.size,
+            hash: self.hash.try_into().ok()?,
+            key: self.key.try_into().ok()?,
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct WireGroupFile {
+    #[prost(bytes = "vec", tag = "1")]
+    group: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    message: Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    epoch: u64,
+    #[prost(message, optional, tag = "4")]
+    file: Option<WireFile>,
+}
+
 #[derive(Clone, PartialEq, Message)]
 struct WireFileNote {
     #[prost(bytes = "vec", tag = "1")]
@@ -451,11 +510,13 @@ enum WireContentKind {
     File(WireFile),
     #[prost(message, tag = "9")]
     FileNote(WireFileNote),
+    #[prost(message, tag = "10")]
+    GroupFile(WireGroupFile),
 }
 
 #[derive(Clone, PartialEq, Message)]
 struct WireContent {
-    #[prost(oneof = "WireContentKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "WireContentKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     kind: Option<WireContentKind>,
 }
 
@@ -474,11 +535,17 @@ impl Content {
                 accuracy_m: place.accuracy_m.unwrap_or(0),
                 taken_at_ms: place.taken_at_ms,
             }),
-            Self::File(file) => WireContentKind::File(WireFile {
-                name: file.name,
-                size: file.size,
-                hash: file.hash.to_vec(),
-                key: file.key.to_vec(),
+            Self::File(file) => WireContentKind::File(file.into()),
+            Self::GroupFile {
+                group,
+                message,
+                epoch,
+                file,
+            } => WireContentKind::GroupFile(WireGroupFile {
+                group: group.to_vec(),
+                message: message.to_vec(),
+                epoch,
+                file: Some(file.into()),
             }),
             Self::FileNote { file, note } => WireContentKind::FileNote(WireFileNote {
                 file: file.to_vec(),
@@ -537,12 +604,13 @@ impl Content {
                 };
                 return place.is_valid().then_some(Self::Place(place));
             }
-            WireContentKind::File(wire) => Self::File(File {
-                name: wire.name,
-                size: wire.size,
-                hash: wire.hash.try_into().ok()?,
-                key: wire.key.try_into().ok()?,
-            }),
+            WireContentKind::File(wire) => Self::File(wire.read()?),
+            WireContentKind::GroupFile(wire) => Self::GroupFile {
+                group: wire.group.try_into().ok()?,
+                message: wire.message.try_into().ok()?,
+                epoch: wire.epoch,
+                file: wire.file?.read()?,
+            },
             WireContentKind::FileNote(wire) => Self::FileNote {
                 file: wire.file.try_into().ok()?,
                 note: match wire.note {
@@ -616,6 +684,7 @@ mod tests {
             Packet::FileGone([6; 16]),
             Packet::Typing(true),
             Packet::Typing(false),
+            Packet::GroupTyping([7; 16], true),
         ] {
             assert_eq!(Packet::decode(&packet.clone().encode()), Some(packet));
         }
@@ -646,6 +715,17 @@ mod tests {
                 hash: [1; 32],
                 key: [2; 32],
             }),
+            Content::GroupFile {
+                group: [7; 16],
+                message: [8; 16],
+                epoch: 3,
+                file: File {
+                    name: "a.txt".into(),
+                    size: 5,
+                    hash: [1; 32],
+                    key: [2; 32],
+                },
+            },
             Content::FileNote {
                 file: [3; 16],
                 note: FileNote::Received,
