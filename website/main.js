@@ -305,9 +305,9 @@ function decode(element, text, ms) {
   };
   const answers = {
     help: () => "Commands: " + Object.keys(answers).join(", "),
-    links: () => "Local Wi-Fi: 1.1 to 1.7 MB a second, files up to 100 MB\nBluetooth: 1 to 4 KB a second, files up to 1 MB",
+    links: () => "Local Wi-Fi: 1.1 to 1.7 MB a second, files up to 100 MB\nBluetooth: 1 to 4 KB a second, files up to 1 MB\nInternet: Wi-Fi or mobile data, while both are online",
     security: () => "Messages: Olm, through vodozemac\nConnections: Noise, through snow\nIdentity: Ed25519 keys, kept on your device\nIndependent review: not done yet",
-    limits: () => "Two PCs can't connect to each other yet.\nA message is carried by one person at most.\nIt does not replace emergency services.",
+    limits: () => "Over the internet, both people must be online at the same time.\nTested with one PC and one phone.\nIt does not replace emergency services.",
     verify: () => `Windows SHA-256\n${$("h1").textContent}\nAndroid SHA-256\n${$("h2").textContent}`,
     seal: () => "Sealed: " + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("") + "\nThat was random data. Use “Try it” to seal your own words.",
     clear: () => { lines.replaceChildren(); return ""; },
@@ -331,6 +331,95 @@ function decode(element, text, ms) {
     button.addEventListener("click", () => ask(name));
     $("commands").append(button);
   }
+}
+
+/* Every press breaks the picture: shards of cipher text fly off, and a ring runs out. */
+if (!calm) {
+  const canvas = $("shards");
+  const paint = canvas.getContext("2d");
+  let shards = [], rings = [], frame = 0, last = 0;
+  const size = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+  const draw = (now) => {
+    const ms = Math.max(0, Math.min(50, now - last));
+    last = now;
+    paint.clearRect(0, 0, canvas.width, canvas.height);
+    shards = shards.filter((one) => (one.life -= ms / one.ms) > 0);
+    rings = rings.filter((one) => (one.r += ms * 0.7) < 420);
+    paint.font = "600 15px 'Martian Mono', Consolas, monospace";
+    for (const one of shards) {
+      one.x += one.dx * ms;
+      one.y += one.dy * ms;
+      one.dy += ms * 0.0006;
+      paint.globalAlpha = one.life;
+      // Two shifted copies in red and blue give the look of a bad signal.
+      for (const [shift, colour] of [[-2, "#ff4d6d"], [2, "#4de1ff"], [0, "#3df08a"]]) {
+        paint.fillStyle = colour;
+        paint.fillText(Math.random() < 0.1 ? anyGlyph() : one.char, one.x + shift, one.y);
+      }
+    }
+    for (const { x, y, r } of rings) {
+      paint.globalAlpha = (1 - r / 420) * 0.8;
+      for (let i = 0; i < 3; i++) {
+        paint.strokeStyle = ["#ff4d6d", "#3df08a", "#4de1ff"][i];
+        paint.beginPath();
+        paint.arc(x, y, r + i * 3, 0, Math.PI * 2);
+        paint.stroke();
+      }
+    }
+    paint.globalAlpha = 1;
+    frame = shards.length || rings.length ? requestAnimationFrame(draw) : 0;
+  };
+  addEventListener("resize", size);
+  size();
+  addEventListener("pointerdown", ({ clientX: x, clientY: y }) => {
+    for (let i = 0; i < 22; i++) {
+      const way = Math.random() * Math.PI * 2, speed = 0.08 + Math.random() * 0.34;
+      shards.push({ x, y, dx: Math.cos(way) * speed, dy: Math.sin(way) * speed, char: anyGlyph(), life: 1, ms: 450 + Math.random() * 500 });
+    }
+    shards = shards.slice(-140);
+    rings.push({ x, y, r: 4 });
+    if (!frame) { last = performance.now(); frame = requestAnimationFrame(draw); }
+  });
+
+  // Parts of the page arrive torn and snap together, once each.
+  const torn = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      torn.unobserve(target);
+      target.classList.add("tear");
+      target.addEventListener("animationend", (event) => { if (event.target === target) target.classList.remove("tear"); });
+    }
+  }, { rootMargin: "0px 0px -18% 0px" });
+  for (const part of document.querySelectorAll(".demo,.compare article,.features,.limits li,.terminal,.files article,.start")) torn.observe(part);
+
+  // Names decode again under the pointer and when opened.
+  for (const name of document.querySelectorAll("summary,.commands button,.compare h3")) {
+    const text = name.textContent;
+    name.setAttribute("aria-label", text);
+    name.addEventListener("pointerenter", () => decode(name, text, 260));
+  }
+}
+
+/* The strip at the bottom shows where you are. All of its values are real. */
+{
+  const parts = [...document.querySelectorAll("main > section")];
+  let point = "x0000 y0000", waiting = false, part = "";
+  const pad = (number) => String(Math.round(number)).padStart(4, "0");
+  const show = () => {
+    waiting = false;
+    const room = document.documentElement.scrollHeight - innerHeight;
+    $("depth").textContent = `${Math.round((room > 0 ? scrollY / room : 0) * 100)}%`;
+    $("point").textContent = point;
+    const now = parts.findLast((one) => one.getBoundingClientRect().top < innerHeight / 2)?.id || "start";
+    if (now !== part) decode($("where"), part = now, 260);
+  };
+  const ask = () => { if (!waiting) { waiting = true; requestAnimationFrame(show); } };
+  addEventListener("scroll", ask, { passive: true });
+  addEventListener("pointermove", (event) => { point = `x${pad(event.clientX)} y${pad(event.clientY)}`; ask(); }, { passive: true });
+  const tick = () => { $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC"; };
+  setInterval(tick, 1000);
+  tick();
+  show();
 }
 
 for (const button of document.querySelectorAll("[data-copy]")) {

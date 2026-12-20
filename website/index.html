@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>FINAL-HOPE: messages without the internet</title>
-<meta name="description" content="A free messenger for Windows and Android that sends encrypted messages and files to nearby devices over local Wi-Fi and Bluetooth, with no internet and no account.">
+<title>FINAL-HOPE: messages with or without the internet</title>
+<meta name="description" content="A free messenger for Windows and Android that sends encrypted messages and files to nearby devices over Bluetooth, local Wi-Fi or the internet, without an account.">
 <meta name="theme-color" content="#04150e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
@@ -17,7 +17,7 @@
 <header class="top">
   <a class="brand" href="#main"><img src="icon.svg" alt="" width="32" height="32">FINAL-HOPE</a>
   <nav aria-label="Page sections">
-    <a href="#try">Try it</a><a href="#links">Wi-Fi or Bluetooth</a><a href="#limits">Limits</a><a href="#console">Terminal</a><a href="#download">Download</a>
+    <a href="#try">Try it</a><a href="#links">Connections</a><a href="#limits">Limits</a><a href="#console">Terminal</a><a href="#download">Download</a>
   </nav>
 </header>
 
@@ -25,8 +25,8 @@
 <section class="hero">
   <canvas id="field" aria-hidden="true"></canvas>
   <div class="hero-text">
-    <h1 class="glitch" data-text="Messages that need no internet">Messages that need no internet</h1>
-    <p>FINAL-HOPE sends encrypted messages and files straight to nearby devices over local Wi-Fi or Bluetooth. No account, no server, no phone number.</p>
+    <h1 class="glitch" data-text="Messages, even without the internet">Messages, even without the internet</h1>
+    <p>FINAL-HOPE sends encrypted messages and files over Bluetooth and local Wi-Fi when the internet is gone, and over any internet connection when it is there. No account, no phone number.</p>
     <div class="buttons">
       <a class="button main" href="download/FINAL-HOPE_1.0.0_x64-setup.exe" download>Download for Windows</a>
       <a class="button" href="download/FINAL-HOPE_1.0.0.apk" download>Download for Android</a>
@@ -84,8 +84,8 @@
 
 <section class="band" id="links">
   <div class="intro">
-    <h2>Use Wi-Fi when you can, Bluetooth when you can’t</h2>
-    <p>Both stay off until you turn them on. Wi-Fi only needs a router or a phone hotspot; it doesn’t need internet access.</p>
+    <h2>Near or far, it takes the way that works</h2>
+    <p>You decide which connections are on. Local Wi-Fi only needs a router or a phone hotspot, without internet access. For people far away, use the internet.</p>
   </div>
   <div class="compare">
     <article>
@@ -98,7 +98,12 @@
       <h3>Bluetooth</h3>
       <p class="figure">1 to 4 KB a second</p>
       <div class="bar"><i class="ble"></i></div>
-      <p>Good for text. Files up to 1 MB, and slow: 300 KB took about three minutes. Connects a Windows PC with an Android phone.</p>
+      <p>Good for text. Files up to 1 MB, and slow: 300 KB took about three minutes. Needs no network at all.</p>
+    </article>
+    <article>
+      <h3>Internet</h3>
+      <p class="figure">Any distance</p>
+      <p>Wi-Fi or mobile data, it makes no difference. Exchange codes once, and you can reach each other while both of you are online. Public servers help the two devices meet. They see internet addresses, but can’t read messages.</p>
     </article>
   </div>
   <p class="small">Measured with one Windows 10 PC and one Redmi 9A. The bars are to scale, so the Bluetooth one is hard to see.</p>
@@ -107,9 +112,9 @@
 <section class="band deep" id="features">
   <h2>What it does</h2>
   <div class="features">
-    <details open name="f"><summary>Private chats</summary><p>End-to-end encrypted, with delivery receipts and a typing indicator. Messages wait on your device until the other person is near. Compare safety numbers to be sure who you are talking to.</p></details>
+    <details open name="f"><summary>Private chats</summary><p>End-to-end encrypted, with delivery receipts and a typing indicator. Messages wait on your device until the other person can be reached. Send pictures and voice notes, and search what you wrote. Compare safety numbers to be sure who you are talking to.</p></details>
     <details name="f"><summary>Files</summary><p>Nothing is transferred until the other person accepts. Pause, continue or cancel. If the connection drops, it goes on where it stopped, and the whole file is checked at the end.</p></details>
-    <details name="f"><summary>Groups</summary><p>Text chats for up to 32 people, encrypted for each member.</p></details>
+    <details name="f"><summary>Groups</summary><p>Chats with files for up to 32 people, encrypted for each member.</p></details>
     <details name="f"><summary>Emergency alerts</summary><p>Send a short alert to all of your contacts at once. It goes ahead of everything else in the queue.</p></details>
     <details name="f"><summary>Your place</summary><p>Share where you are, once. The phone can find it, or you type it in. The app never sends it on its own.</p></details>
   </div>
@@ -122,10 +127,11 @@
   </div>
   <ul class="limits">
     <li><b>It doesn’t replace emergency services.</b> If you can reach them, call them first.</li>
-    <li><b>Devices must be near each other.</b> On the same Wi-Fi, or within Bluetooth range, often a few rooms.</li>
+    <li><b>Without the internet, devices must be near each other.</b> On the same Wi-Fi, or within Bluetooth range, often a few rooms.</li>
+    <li><b>Over the internet, both must be online at the same time.</b> No server keeps messages for you. They wait on your own device.</li>
     <li><b>Nobody independent has reviewed the encryption yet.</b> It uses established libraries, but don’t stake your safety on it.</li>
-    <li><b>Two PCs can’t connect to each other yet.</b> Two phones can over Wi-Fi by design, but that is not tested. A PC with a phone is the tested pair.</li>
-    <li><b>A message is carried by one person at most.</b> It doesn’t hop through a crowd.</li>
+    <li><b>The tested pair is a PC with a phone.</b> Two phones and two PCs should connect by design, but the maker had only one of each.</li>
+    <li><b>Only your contacts carry messages.</b> They don’t hop through a crowd of strangers.</li>
     <li><b>Tested on one phone, with Android 10.</b> Other phones should work. Please report it if yours doesn’t.</li>
   </ul>
 </section>
@@ -164,7 +170,7 @@
     <h3>Connect two devices</h3>
     <ol>
       <li>Install the app on both and choose a name on each.</li>
-      <li>Join the same Wi-Fi on both and choose <b>Turn on local Wi-Fi</b> in the app. For a PC and a phone, <b>Turn on Bluetooth</b> works too.</li>
+      <li>Join the same Wi-Fi on both and choose <b>Turn on local Wi-Fi</b> in the app. In the same room, <b>Turn on Bluetooth</b> works too. Far apart, choose <b>Turn on internet</b> and exchange your codes.</li>
       <li>The other device appears under <b>Connected now</b>. Add it, and accept the request there.</li>
       <li>Write your first message.</li>
     </ol>
@@ -176,6 +182,8 @@
   <p>FINAL-HOPE. This website sets no cookies and loads nothing from other sites.</p>
   <p><a href="https://github.com/kosandra0/Final-Hope">Source code on GitHub</a> <a href="https://github.com/kosandra0/Final-Hope/releases">All versions</a> <a href="https://github.com/kosandra0/Final-Hope/issues">Report a problem</a></p>
 </footer>
+<canvas id="shards" aria-hidden="true"></canvas>
+<p class="strip" aria-hidden="true"><span id="where">main</span><span id="depth">0%</span><span id="point">x0000 y0000</span><span id="clock"></span></p>
 <div class="sweep" id="sweep" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </body>
 </html>

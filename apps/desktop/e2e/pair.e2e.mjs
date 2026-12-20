@@ -31,6 +31,7 @@ try {
   for (const [app, name] of [[pc, "pc_user"], [phone, "phone_user"]]) {
     await app.until("Choose a username");
     await app.fill("input", name);
+    await app.js("document.querySelector('.online input').click()");
     await app.click("Create identity");
     check(`${name} created`, await app.until("Short code"));
   }
