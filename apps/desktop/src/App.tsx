@@ -384,8 +384,15 @@ function Console() {
   );
 }
 
+const KEEP: Record<number, string> = { 0: "For ever", 7: "7 days", 30: "30 days", 90: "90 days", 365: "1 year" };
+
 function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
   const [error, setError] = useState<string>();
+  const [asked, setAsked] = useState<number>();
+  const keep = (days: number) => {
+    setAsked(undefined);
+    api.setKeepDays(days).then(props.onChange, (code) => setError(errorMessage(code)));
+  };
   return (
     <div className="settings">
       <section aria-labelledby="name">
@@ -455,6 +462,37 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
         <p className="muted">
           Only the contact you are writing to sees it, and only while your devices are connected to each other. What you
           type is not sent before you press Send.
+        </p>
+      </section>
+      <section aria-labelledby="keep">
+        <h2 id="keep">Old messages</h2>
+        <label htmlFor="keep-days">Keep messages on this device</label>
+        <select
+          id="keep-days"
+          value={asked ?? props.snapshot.keep_days}
+          onChange={(event) => {
+            setError(undefined);
+            const days = Number(event.target.value);
+            if (days === 0) keep(0);
+            else setAsked(days);
+          }}
+        >
+          {Object.entries(KEEP).map(([days, text]) => <option key={days} value={days}>{text}</option>)}
+        </select>
+        {asked !== undefined && (
+          <div role="alert">
+            <p>
+              Delete messages and files older than {KEEP[asked]} from this device now, and from now on? This can't be
+              undone. Files you saved in Downloads stay.
+            </p>
+            <div className="actions">
+              <button onClick={() => keep(asked)}>Delete older messages</button>
+              <button onClick={() => setAsked(undefined)}>Don't change</button>
+            </div>
+          </div>
+        )}
+        <p className="muted">
+          Unread messages and those still on their way are never deleted by this. Others keep their own copies.
         </p>
       </section>
       {ANDROID && (

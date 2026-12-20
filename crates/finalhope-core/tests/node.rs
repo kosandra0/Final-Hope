@@ -1034,6 +1034,13 @@ fn a_group_reaches_members_only_and_shows_each_delivery() {
     assert_eq!(found.len(), 1);
     assert!(found[0].chat == id && found[0].outgoing);
     assert_eq!(found[0].message, b.node.group_messages(&id).unwrap()[0].id);
+    let to_delete = b.node.group_messages(&id).unwrap();
+    let last = to_delete.last().unwrap();
+    b.node.delete_message(&id, &last.id, true).unwrap();
+    assert_eq!(
+        b.node.group_messages(&id).unwrap().len(),
+        to_delete.len() - 1
+    );
     assert_eq!(group_texts(&c, &id), ["from bobby"]);
     assert!(
         group(&c, &id).members.is_empty(),
@@ -1284,6 +1291,55 @@ fn a_file_is_fetched_only_after_it_was_accepted() {
     a.node.delete_messages(&b_at_a).unwrap();
     assert!(on_disk(&a).is_empty());
     assert!(a.messages(&b_at_a).is_empty());
+}
+
+#[test]
+fn received_pictures_are_shown_and_single_messages_deleted() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (wire, a_at_b, b_at_a) = friends(&a, &b);
+    let mut picture = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10".to_vec();
+    picture.extend(content(1000));
+    for (name, bytes) in [("cat.png", &picture), ("notes.txt", &content(500))] {
+        offer(&a, &b_at_a, name, bytes);
+        wait("the offer", || {
+            file_state(&b, &a_at_b) == "offered" && b.texts(&a_at_b).last().unwrap() == name
+        });
+        let (id, _) = file(&b, &a_at_b).unwrap();
+        assert!(b.node.picture(&a_at_b, &id).is_err(), "it is not here yet");
+        answer(&b, &a_at_b, false, "accept");
+        wait("the file", || file_state(&b, &a_at_b) == "received");
+    }
+    let list = b.node.files().unwrap();
+    let names: Vec<_> = list.files.iter().map(|f| &f.message.text[..]).collect();
+    assert_eq!(names, ["notes.txt", "cat.png"]);
+    assert_eq!(list.used, picture.len() as u64 + 500);
+    assert_eq!(list.files[0].username, "alice");
+    let shown = b.node.picture(&a_at_b, &list.files[1].message.id).unwrap();
+    assert_eq!((shown.kind, &shown.bytes), ("image/png", &picture));
+    let other = b.node.picture(&a_at_b, &list.files[0].message.id);
+    assert_eq!(other.unwrap_err().code(), "not_a_picture");
+
+    let cat = &list.files[1].message.id;
+    b.node.delete_message(&a_at_b, cat, false).unwrap();
+    assert_eq!(b.texts(&a_at_b), ["notes.txt"]);
+    assert_eq!(on_disk(&b).len(), 1);
+    assert_eq!(b.node.files().unwrap().used, 500);
+    assert_eq!(a.messages(&b_at_a).len(), 2, "only on this device");
+
+    // A message that still waits is not sent after it was deleted.
+    apart(&wire, [&a, &b]);
+    for text in ["never mind", "hello"] {
+        a.node.send_text(&b_at_a, text).unwrap();
+    }
+    let waiting = &a.messages(&b_at_a)[2];
+    a.node.delete_message(&b_at_a, &waiting.id, true).unwrap();
+    offer(&a, &b_at_a, "wrong.txt", b"oops");
+    let (wrong, _) = file(&a, &b_at_a).unwrap();
+    a.node.delete_message(&b_at_a, &wrong, true).unwrap();
+    assert!(on_disk(&a).is_empty());
+    let _wire = link(&a, &b);
+    wait("delivery", || delivered(&a, &b_at_a));
+    assert_eq!(b.texts(&a_at_b), ["notes.txt", "hello"]);
 }
 
 #[test]

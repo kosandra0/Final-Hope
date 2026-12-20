@@ -117,6 +117,14 @@ impl Storage {
         Ok(())
     }
 
+    pub fn forget_file(&self, row: &FileRow) -> Result<()> {
+        self.change(
+            "DELETE FROM files WHERE contact = ?1 AND outgoing = ?2 AND message_id = ?3",
+            params![row.contact, row.outgoing, row.message_id],
+        )?;
+        Ok(())
+    }
+
     pub fn forget_files(&self, contact: &[u8]) -> Result<()> {
         self.change("DELETE FROM files WHERE contact = ?1", [contact])?;
         Ok(())

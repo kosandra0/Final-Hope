@@ -488,6 +488,51 @@ impl Storage {
         Ok(())
     }
 
+    /// The same for one message: every copy of it, if it went to a group.
+    pub fn delete_message(&self, row: &MessageRow) -> Result<()> {
+        self.change(
+            "UPDATE messages SET sealed = x'', deleted = 1, unread = 0
+             WHERE hidden = 0 AND outgoing = ?2 AND group_id IS ?4
+             AND CASE WHEN ?2 = 1 AND ?4 IS NOT NULL THEN group_message = ?5
+                 ELSE contact = ?1 AND message_id = ?3 END",
+            params![
+                row.contact,
+                row.outgoing,
+                row.message_id,
+                row.group_id,
+                row.group_message
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Messages from before this time that were read, or sent and finished.
+    pub fn messages_before(&self, before_ms: i64) -> Result<Vec<MessageRow>> {
+        self.list(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages
+                 WHERE created_at_ms < ?1 AND hidden = 0 AND deleted = 0 AND unread = 0
+                 AND (outgoing = 0 OR state IN ('delivered', 'expired', 'cancelled',
+                    'failed_permanent'))
+                 ORDER BY id LIMIT 1000"
+            ),
+            [before_ms],
+            message,
+        )
+    }
+
+    /// The newest messages that offer files, newest first.
+    pub fn file_messages(&self, limit: u32) -> Result<Vec<MessageRow>> {
+        self.list(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM messages WHERE file = 1 AND deleted = 0
+                 ORDER BY id DESC LIMIT ?1"
+            ),
+            [limit],
+            message,
+        )
+    }
+
     pub fn unread_count(&self, contact: &[u8]) -> Result<u32> {
         self.count(
             "SELECT count(*) FROM messages

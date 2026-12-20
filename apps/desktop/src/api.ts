@@ -40,6 +40,9 @@ export type FileInfo = {
   needs_wifi: boolean;
 };
 
+/** Files with all contacts, newest first. */
+export type FileList = { used: number; limit: number; files: { contact: string; username: string; message: Message }[] };
+
 /** Where someone says they were at one moment. `accuracy_m` is null if it was typed in. */
 export type Place = { latitude: number; longitude: number; accuracy_m: number | null; taken_at_ms: number };
 
@@ -99,6 +102,8 @@ export type Snapshot = {
   relay: boolean;
   /** Let contacts see when we are writing to them. */
   shows_typing: boolean;
+  /** Days that messages are kept on this device, or 0 for ever. */
+  keep_days: number;
   carried: number;
   unread_alerts: number;
   lan: "off" | "on" | "failed";
@@ -120,6 +125,7 @@ export const api = {
   setReducedMotion: (enabled: boolean) => invoke<Snapshot>("set_reduced_motion", { enabled }),
   setBackground: (enabled: boolean) => invoke<Snapshot>("set_background", { enabled }),
   setShowsTyping: (enabled: boolean) => invoke<Snapshot>("set_shows_typing", { enabled }),
+  setKeepDays: (days: number) => invoke<Snapshot>("set_keep_days", { days }),
   typing: (id: string, now: boolean) => invoke<void>("typing", { id, now }),
   setRelay: (enabled: boolean) => invoke<Snapshot>("set_relay", { enabled }),
   setLan: (enabled: boolean) => invoke<Snapshot>("set_lan", { enabled }),
@@ -133,6 +139,11 @@ export const api = {
   setMuted: (id: string, muted: boolean) => invoke<Snapshot>("set_muted", { id, muted }),
   sendText: (id: string, text: string) => invoke<void>("send_text", { id, text }),
   deleteMessages: (id: string) => invoke<Snapshot>("delete_messages", { id }),
+  deleteMessage: (chat: string, message: string, outgoing: boolean) =>
+    invoke<Snapshot>("delete_message", { chat, message, outgoing }),
+  files: () => invoke<FileList>("files"),
+  /** The media type, and the content in base64. */
+  picture: (id: string, message: string) => invoke<[string, string]>("picture", { id, message }),
   beginFile: (id: string, name: string, size: number) => invoke<number>("begin_file", { id, name, size }),
   addFilePart: (token: number, part: string) => invoke<void>("add_file_part", { token, part }),
   finishFile: (token: number) => invoke<void>("finish_file", { token }),
@@ -181,6 +192,7 @@ const MESSAGES: Record<string, string> = {
   file_too_large: "That file is too large. The limit is 100 MB.",
   file_changed: "The file changed while it was being read. Choose it again.",
   file_unavailable: "That file can't be used now.",
+  not_a_picture: "This file isn't a picture that can be shown here. You can still save it.",
   files_full: "Files already use 1 GB in FINAL-HOPE. Delete messages with files you no longer need.",
   no_space: "There isn't enough free space on this device.",
   group_unknown: "That group isn't on this device.",

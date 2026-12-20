@@ -239,6 +239,14 @@ pub(crate) fn step(row: &MessageRow, to: DeliveryState) -> Option<&'static str> 
         .map(DeliveryState::name)
 }
 
+pub(crate) fn is_finished(row: &MessageRow) -> bool {
+    use DeliveryState::{Cancelled, Delivered, Expired, FailedPermanent};
+    matches!(
+        DeliveryState::from_name(&row.state),
+        Some(Cancelled | Delivered | Expired | FailedPermanent)
+    )
+}
+
 /// Not on its way to anyone.
 fn is_waiting(row: &MessageRow) -> bool {
     use DeliveryState::{FailedRetryable, Queued, WaitingForPeer};
@@ -433,19 +441,21 @@ impl Core {
         self.storage
             .messages(key.as_bytes(), limit)?
             .iter()
-            .map(|row| {
-                Ok(Message {
-                    id: hex(&row.message_id),
-                    outgoing: row.outgoing,
-                    text: self.read_text(row)?,
-                    created_at_ms: row.created_at_ms,
-                    state: row.state.clone(),
-                    alert: Alert::from_number(row.alert).map(Alert::name),
-                    place: self.read_place(row)?,
-                    file: self.file_info(row)?,
-                })
-            })
+            .map(|row| self.shown(row))
             .collect()
+    }
+
+    pub(crate) fn shown(&self, row: &MessageRow) -> Result<Message, CoreError> {
+        Ok(Message {
+            id: hex(&row.message_id),
+            outgoing: row.outgoing,
+            text: self.read_text(row)?,
+            created_at_ms: row.created_at_ms,
+            state: row.state.clone(),
+            alert: Alert::from_number(row.alert).map(Alert::name),
+            place: self.read_place(row)?,
+            file: self.file_info(row)?,
+        })
     }
 
     fn read_place(&self, row: &MessageRow) -> Result<Option<SharedPlace>, CoreError> {
@@ -647,11 +657,72 @@ impl Core {
             .collect())
     }
 
+    /// Deletes one message on this device only. If it was not sent yet, it is
+    /// not sent any more.
+    pub(crate) fn delete_message(
+        &self,
+        key: &PublicKey,
+        id: &Id,
+        outgoing: bool,
+    ) -> Result<(), CoreError> {
+        let contact = key.as_bytes();
+        let row = self.storage.message(contact, outgoing, id)?;
+        let Some(row) = row.filter(|row| row.group_id.is_none() && !row.hidden) else {
+            return Ok(());
+        };
+        self.storage.atomically(|| {
+            if row.file {
+                self.end_file(contact, outgoing, id)?;
+            }
+            if outgoing && !is_finished(&row) {
+                self.give_up(&row)?;
+            }
+            self.storage.delete_message(&row)?;
+            Ok::<_, CoreError>(())
+        })?;
+        self.tidy_files()
+    }
+
     /// Stops sending one message.
     pub(crate) fn give_up(&self, row: &MessageRow) -> Result<(), CoreError> {
         let to =
             step(row, DeliveryState::Cancelled).unwrap_or(DeliveryState::FailedPermanent.name());
         Ok(self.storage.update_outgoing(row, to, None, row.attempts)?)
+    }
+
+    /// Deletes what is older than the person wants, on this device only. Unread
+    /// messages and those on their way stay. Returns whether there was any.
+    pub(crate) fn delete_old(&self) -> Result<bool, CoreError> {
+        let days = self.keep_days()?;
+        if days == 0 {
+            return Ok(false);
+        }
+        let before = now_ms() - i64::from(days) * 24 * 60 * 60 * 1000;
+        let old = self.storage.messages_before(before)?;
+        if old.is_empty() {
+            return Ok(false);
+        }
+        self.storage.atomically(|| {
+            for row in &old {
+                if let (true, Ok(id)) = (row.file, Id::try_from(row.message_id.as_slice())) {
+                    if self
+                        .storage
+                        .file(&row.contact, row.outgoing, &id)?
+                        .is_some_and(|file| {
+                            ["offered", "getting", "paused", "no_space"]
+                                .contains(&file.state.as_str())
+                        })
+                    {
+                        continue;
+                    }
+                    self.end_file(&row.contact, row.outgoing, &id)?;
+                }
+                self.storage.delete_message(row)?;
+            }
+            Ok::<_, CoreError>(())
+        })?;
+        self.tidy_files()?;
+        Ok(true)
     }
 
     /// Stops trying to send messages that are too old. Returns whether any were.
@@ -669,7 +740,7 @@ impl Core {
                 changed = true;
             }
         }
-        Ok(changed)
+        Ok(self.delete_old()? || changed)
     }
 
     /// Everything that should go to a linked contact now. Messages already on
@@ -1404,6 +1475,38 @@ mod tests {
         assert_eq!(waiting(), 0, "confirmed for good");
     }
     /// Only the owner's word counts, and only if it is newer.
+    #[test]
+    fn old_messages_are_deleted_only_when_wanted_and_finished() {
+        let (_a, alice, _) = device("alice");
+        let (_b, _, bobby) = device("bobby");
+        alice.add_contact(&bobby).unwrap();
+        let day = 24 * 60 * 60 * 1000;
+        for (text, age) in [("old", 10 * day), ("new", day), ("waits", 6 * day)] {
+            alice
+                .queue(
+                    bobby.key.as_bytes(),
+                    text.as_bytes(),
+                    &Draft::default(),
+                    now_ms() - age,
+                )
+                .unwrap();
+        }
+        let texts = || -> Vec<String> {
+            let messages = alice.messages(&bobby.key, 10).unwrap();
+            messages.into_iter().map(|message| message.text).collect()
+        };
+        assert!(
+            alice.expire().unwrap(),
+            "one could not be delivered in time"
+        );
+        assert_eq!(texts(), ["old", "new", "waits"]);
+        assert!(alice.set_keep_days(1).is_err());
+        alice.set_keep_days(7).unwrap();
+        assert_eq!(texts(), ["new", "waits"]);
+        assert_eq!(alice.outbox(&bobby).unwrap().len(), 2);
+        assert_eq!(alice.keep_days().unwrap(), 7);
+    }
+
     #[test]
     fn a_member_cannot_change_a_group_and_old_states_are_ignored() {
         use finalhope_protocol::packet::{Group, Member};

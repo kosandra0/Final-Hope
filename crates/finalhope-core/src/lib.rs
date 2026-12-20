@@ -5,9 +5,13 @@ mod files;
 mod groups;
 mod messaging;
 mod node;
+mod picture;
 mod search;
 
-pub use files::{FileInfo, MAX_BLUETOOTH_BYTES, MAX_FILE_BYTES, PIECE_BYTES, safe_name};
+pub use files::{
+    FileInfo, FileList, FileNotice, MAX_BLUETOOTH_BYTES, MAX_FILE_BYTES, PIECE_BYTES, Picture,
+    safe_name,
+};
 pub use groups::{Copy, Group, GroupMember, GroupMessage};
 pub use messaging::{AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
 pub use node::{BluetoothState, LanState, Nearby, Node, Route, Snapshot};
@@ -37,6 +41,7 @@ const LAN: &str = "lan";
 const BLUETOOTH: &str = "bluetooth";
 const BACKGROUND: &str = "background";
 const RELAY: &str = "relay";
+const KEEP_DAYS: &str = "keep_days";
 const HIDE_TYPING: &str = "hide_typing";
 /// Followed by the ID of a contact or group.
 const MUTED: &str = "muted/";
@@ -75,6 +80,8 @@ pub enum CoreError {
     FileChanged,
     #[error("the file can't be used")]
     FileUnavailable,
+    #[error("the file is not a picture that can be shown")]
+    NotAPicture,
     #[error("too much space is used by files")]
     FilesFull,
     #[error("there is not enough free space")]
@@ -133,6 +140,7 @@ impl CoreError {
             Self::FileTooLarge => "file_too_large",
             Self::FileChanged => "file_changed",
             Self::FileUnavailable => "file_unavailable",
+            Self::NotAPicture => "not_a_picture",
             Self::FilesFull => "files_full",
             Self::NoSpace => "no_space",
             Self::UnknownGroup => "group_unknown",
@@ -332,6 +340,22 @@ impl Core {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.turn(HIDE_TYPING, !shown)
+    }
+
+    /// How many days messages are kept on this device. 0 is for ever.
+    pub fn keep_days(&self) -> Result<u32, CoreError> {
+        let days = self.storage.setting(KEEP_DAYS)?;
+        Ok(days.and_then(|days| days.parse().ok()).unwrap_or(0))
+    }
+
+    /// Older messages are deleted at once.
+    pub fn set_keep_days(&self, days: u32) -> Result<(), CoreError> {
+        // Until then a message may still be on its way to someone in a group.
+        if days != 0 && !(7..=3650).contains(&days) {
+            return Err(CoreError::NotAllowed);
+        }
+        self.storage.set_setting(KEEP_DAYS, &days.to_string())?;
+        self.expire().map(|_| ())
     }
 
     /// `chat` is a contact or a group.

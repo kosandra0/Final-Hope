@@ -1,5 +1,6 @@
 import { type FormEvent, Fragment, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { Bubble } from "./Bubble";
 import { useHistory } from "./history";
 import { DayLine, DeleteMessages, MessageForm, MuteButton, STATES } from "./Messages";
 import { api, errorMessage, type Group, type GroupMessage, type Snapshot } from "./api";
@@ -197,7 +198,9 @@ export function GroupChat(props: {
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
             <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
               {!message.outgoing && <span className="muted">{message.username}</span>}
-              <p>{message.text}</p>
+              <Bubble copy={message.text} onDelete={() => run(api.deleteMessage(group.id, message.id, message.outgoing))}>
+                {message.text}
+              </Bubble>
               <span className="muted">
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </span>

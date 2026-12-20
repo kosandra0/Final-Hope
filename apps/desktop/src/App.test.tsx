@@ -28,6 +28,7 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   background: false,
   relay: false,
   shows_typing: true,
+  keep_days: 0,
   carried: 0,
   unread_alerts: 0,
   lan: "off",
@@ -571,7 +572,7 @@ test("a search finds names and messages, and opens the message", async () => {
   const found = await screen.findByRole("button", { name: /under the mat/ });
   expect(screen.getAllByRole("list")[0]!.querySelectorAll("button")).toHaveLength(1);
   await userEvent.click(found);
-  const item = await screen.findByText("The key is under the mat", { selector: "ol p" });
+  const item = await screen.findByText("The key is under the mat", { selector: ".bubble" });
   expect(item.closest("li")!.className).toContain("found");
   expect(search).toHaveBeenLastCalledWith({ words: "KEY" });
   await userEvent.clear(box);
@@ -596,4 +597,55 @@ test("a contact can be muted, and the list shows it", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Mute notifications" }));
   expect(await screen.findByRole("img", { name: "Muted" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Allow notifications" })).toBeTruthy();
+});
+
+test("a received picture is opened only on request, and a message can be deleted", async () => {
+  URL.createObjectURL = vi.fn(() => "blob:made");
+  URL.revokeObjectURL = vi.fn();
+  const cat: Message = {
+    id: "c", text: "cat.png", outgoing: false, created_at_ms: 1, state: "delivered", alert: null, place: null,
+    file: { size: 1000, state: "received", done: 1000, warning: null, needs_wifi: false },
+  };
+  let messages: Message[] = [cat, { ...cat, id: "t", text: "hello", file: null }];
+  const picture = vi.fn(() => ["image/png", btoa("x")]);
+  const remove = vi.fn(({ message }: Record<string, unknown>) => {
+    messages = messages.filter(({ id }) => id !== message);
+    return snapshot(ready, false, { conversations: [bobby] });
+  });
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => messages,
+    files: () => ({ used: 1000, limit: 2_000_000, files: [{ contact: "b0b", username: "bobby", message: cat }] }),
+    picture,
+    delete_message: remove,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  const show = await screen.findByRole("button", { name: "Show picture" });
+  expect(picture).not.toHaveBeenCalled();
+  await userEvent.click(show);
+  expect((await screen.findByRole("img", { name: "cat.png" })).getAttribute("src")).toBe("blob:made");
+
+  await userEvent.click(screen.getByRole("button", { name: "hello" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete from this device" }));
+  expect(remove).toHaveBeenCalledWith({ chat: "b0b", message: "t", outgoing: false });
+  await vi.waitFor(() => expect(screen.queryByText("hello")).toBeNull());
+
+  await userEvent.click(screen.getByRole("button", { name: "All files" }));
+  expect(await screen.findByText("1.0 KB of 2.0 MB used on this device")).toBeTruthy();
+  expect(screen.getByText(/From bobby/)).toBeTruthy();
+});
+
+test("old messages are deleted only after a clear question", async () => {
+  const keep = vi.fn(({ days }: Record<string, unknown>) => snapshot(ready, false, { keep_days: days as number }));
+  backend({ load: () => snapshot(ready), set_keep_days: keep });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await userEvent.selectOptions(screen.getByLabelText("Keep messages on this device"), "30 days");
+  expect(keep).not.toHaveBeenCalled();
+  expect(screen.getByText(/older than 30 days from this device/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Delete older messages" }));
+  expect(keep).toHaveBeenCalledWith({ days: 30 });
+  expect((screen.getByLabelText("Keep messages on this device") as HTMLSelectElement).value).toBe("30");
 });

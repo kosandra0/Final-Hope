@@ -19,7 +19,7 @@ use serde::Serialize;
 
 use crate::{
     Core, CoreError, Session,
-    messaging::{ADDED, Draft, MAX_TEXT_CHARS, News, hex},
+    messaging::{ADDED, Draft, MAX_TEXT_CHARS, News, hex, is_finished},
     now_ms,
 };
 
@@ -615,6 +615,31 @@ impl Core {
             });
         }
         Ok(list)
+    }
+
+    /// Deletes one message, with all copies that went to others, on this device.
+    pub(crate) fn delete_group_message(
+        &self,
+        group: &Id,
+        id: &Id,
+        outgoing: bool,
+    ) -> Result<(), CoreError> {
+        self.storage.atomically(|| {
+            for row in self.storage.group_messages(group, u32::MAX)? {
+                let its_id = match &row.group_message {
+                    Some(message) if row.outgoing => message,
+                    _ => &row.message_id,
+                };
+                if row.outgoing != outgoing || its_id != id {
+                    continue;
+                }
+                if outgoing && !is_finished(&row) {
+                    self.give_up(&row)?;
+                }
+                self.storage.delete_message(&row)?;
+            }
+            Ok(())
+        })
     }
 
     /// Deletes the messages of a group on this device only, and the group too if

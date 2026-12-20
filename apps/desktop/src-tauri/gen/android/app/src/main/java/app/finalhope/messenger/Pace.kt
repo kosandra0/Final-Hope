@@ -91,7 +91,8 @@ class Pace {
 
   private companion object {
     const val WINDOW_MS = 2_000L
-    const val MANY_BYTES = 1_500
+    // In the slow pace a link can carry less than 1,000 bytes a second, so this must stay below.
+    const val MANY_BYTES = 400
     const val REST_MS = 8_000L
   }
 }

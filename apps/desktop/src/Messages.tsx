@@ -5,6 +5,8 @@ import { FileCard, SendFile } from "./Files";
 import { GROUP_STATUS, GroupChat, NewGroup } from "./Groups";
 import { Icon } from "./Icon";
 import { PlaceNote, SharePlace } from "./Location";
+import { Bubble } from "./Bubble";
+import { FileList } from "./FileList";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
 import { Results } from "./Search";
@@ -37,7 +39,7 @@ type Props = {
 };
 
 export function Messages({ snapshot, chat, setChat, onChange }: Props) {
-  const [creating, setCreating] = useState(false);
+  const [panel, setPanel] = useState<"group" | "files">();
   const [words, setWords] = useState("");
   const [find, setFind] = useState<string>();
   const searching = words.trim();
@@ -52,12 +54,12 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
   }, [snapshot, onChange]);
 
   const show = (id: string, message?: string) => {
-    setCreating(false);
+    setPanel(undefined);
     setFind(message);
     setChat(id);
   };
   return (
-    <div className={open || group || creating ? "messages open" : "messages"}>
+    <div className={open || group || panel ? "messages open" : "messages"}>
       <div className="conversations">
       <input
         type="search"
@@ -72,14 +74,26 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
         {searching ? <Results words={searching} snapshot={snapshot} open={show} /> : <>
         <li>
           <button
-            aria-current={creating ? "true" : undefined}
+            aria-current={panel === "group" ? "true" : undefined}
             onClick={() => {
               setChat(undefined);
-              setCreating(true);
+              setPanel("group");
             }}
           >
             <Icon name="add" />
             <span>New group</span>
+          </button>
+        </li>
+        <li>
+          <button
+            aria-current={panel === "files" ? "true" : undefined}
+            onClick={() => {
+              setChat(undefined);
+              setPanel("files");
+            }}
+          >
+            <Icon name="file" />
+            <span>All files</span>
           </button>
         </li>
         {snapshot.groups.map((item) => (
@@ -114,16 +128,17 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
         </>}
       </ul>
       </div>
-      {!open && !group && !creating && (
+      {!open && !group && !panel && (
         <div className="nothing">
           <Icon name="Messages" />
           <p>Choose a conversation to read it here.</p>
         </div>
       )}
-      {creating && (
+      {panel === "files" && <FileList snapshot={snapshot} close={() => setPanel(undefined)} onChange={onChange} />}
+      {panel === "group" && (
         <NewGroup
           snapshot={snapshot}
-          close={() => setCreating(false)}
+          close={() => setPanel(undefined)}
           onCreated={(id, next) => {
             onChange(next);
             show(id);
@@ -321,10 +336,14 @@ function Chat(props: {
               ) : message.place ? (
                 <PlaceNote place={message.place} own={message.outgoing} />
               ) : (
-                <p className={message.alert ? "alert" : undefined}>
+                <Bubble
+                  className={message.alert ? "alert" : undefined}
+                  copy={message.text}
+                  onDelete={() => run(api.deleteMessage(person.id, message.id, message.outgoing))}
+                >
                   {message.alert && <strong>Emergency alert: {ALERTS[message.alert]}{message.text && "\n"}</strong>}
                   {message.text}
-                </p>
+                </Bubble>
               )}
               <span className="muted">
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

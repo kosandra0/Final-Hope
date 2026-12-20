@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { mayBePicture, Preview, ReceivedPicture } from "./Picture";
 import { api, errorMessage, type Message, type Nearby, type Snapshot } from "./api";
 
 /** A whole number of the pieces that files are stored in. */
@@ -7,7 +8,8 @@ const ANDROID = /Android/.test(navigator.userAgent);
 
 export function sizeText(bytes: number): string {
   if (bytes < 1000) return `${bytes} bytes`;
-  const [value, unit] = bytes < 1_000_000 ? [bytes / 1000, "KB"] : [bytes / 1_000_000, "MB"];
+  const [value, unit] =
+    bytes < 1_000_000 ? [bytes / 1000, "KB"] : bytes < 1_000_000_000 ? [bytes / 1_000_000, "MB"] : [bytes / 1_000_000_000, "GB"];
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
 
@@ -76,6 +78,7 @@ export function SendFile(props: { to: string; id: string; onSent: () => Promise<
           setFile(event.target.files?.[0]);
         }}
       />
+      {file && <Preview file={file} />}
       {file && (
         <p>
           Send {file.name} ({sizeText(file.size)}) to {props.to}? They can keep it and show it to others.
@@ -144,7 +147,12 @@ export function FileCard(props: {
   const { state } = file;
   const answer = (choice: "accept" | "pause" | "stop") =>
     props.run(api.answerFile(person, message.id, message.outgoing, choice));
+  const [deleting, setDeleting] = useState(false);
   const moving = !message.outgoing ? ["getting", "paused", "no_space"].includes(state) : state === "offered" && file.done > 0;
+
+  const finished = message.outgoing
+    ? state !== "offered"
+    : ["received", "declined", "failed", "gone"].includes(state);
 
   async function save() {
     setSaving(true);
@@ -169,6 +177,9 @@ export function FileCard(props: {
       {!message.outgoing && file.warning && ["offered", "received"].includes(state) && (
         <p className="warning">{WARNINGS[file.warning]}</p>
       )}
+      {!message.outgoing && state === "received" && !file.warning && mayBePicture(message.text, file.size) && (
+        <ReceivedPicture person={person} message={message.id} name={message.text} />
+      )}
       <div className="actions">
         {message.outgoing && state === "offered" && <button onClick={() => answer("stop")}>Cancel file</button>}
         {!message.outgoing && (
@@ -185,7 +196,14 @@ export function FileCard(props: {
             )}
           </>
         )}
+        {finished && !deleting && <button onClick={() => setDeleting(true)}>Delete</button>}
       </div>
+      {deleting && (
+        <div className="actions">
+          <button onClick={() => props.run(api.deleteMessage(person, message.id, message.outgoing))}>Delete from this device</button>
+          <button onClick={() => setDeleting(false)}>Keep it</button>
+        </div>
+      )}
       <p className="muted" role="status">{saved}</p>
     </div>
   );

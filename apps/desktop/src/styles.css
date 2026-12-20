@@ -802,7 +802,7 @@ button.urgent:hover:enabled {
   color: var(--fh-text-muted);
   vertical-align: -0.12em;
 }
-.log .found p {
+.log .found :is(p, .bubble) {
   outline: 2px solid var(--fh-green);
 }
 .conversations button {
@@ -892,13 +892,35 @@ button.urgent:hover:enabled {
 .log > li:not(.day, .first) {
   animation: arrive 220ms var(--fh-ease);
 }
+.picture {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0.35rem 0;
+  border-radius: 8px;
+}
+.share .picture {
+  max-height: 12rem;
+}
+.log .who {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0;
+  background: none;
+}
+.log h3 {
+  margin: 1rem 0 0.75rem;
+  font-size: 1rem;
+}
 .log .day,
 .log .first {
   margin: 1rem auto;
   font-size: 0.85rem;
   text-align: center;
 }
-.log p {
+.log p,
+.bubble {
   margin: 0;
   padding: 0.55rem 0.85rem;
   background: var(--fh-surface-raised);
@@ -910,12 +932,14 @@ button.urgent:hover:enabled {
   margin-left: auto;
   text-align: right;
 }
-.log .own p {
+.log .own p,
+.own .bubble {
   background: #17573a;
   border-radius: 14px 14px 4px;
   text-align: left;
 }
-.log p.alert {
+.log p.alert,
+.bubble.alert {
   background: #6d1b1b;
 }
 .log span {

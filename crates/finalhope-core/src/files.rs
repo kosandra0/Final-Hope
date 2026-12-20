@@ -26,8 +26,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Core, CoreError,
-    messaging::{Draft, Peer, hex, message_place},
-    now_ms,
+    messaging::{Draft, Message, Peer, hex, message_place},
+    now_ms, picture,
 };
 
 /// Bytes of the file in one piece.
@@ -40,6 +40,7 @@ const MAX_ALL_BYTES: u64 = 1024 * 1024 * 1024;
 /// Measured between a PC and a phone: 1 to 4 KB in a second.
 pub const MAX_BLUETOOTH_BYTES: u64 = 1024 * 1024;
 const SPARE_BYTES: u64 = 100 * 1024 * 1024;
+const SHOWN_FILES: u32 = 200;
 const MAX_OPEN_OFFERS: u32 = 50;
 /// After this, a file that was never fetched is not kept any longer.
 const KEEP_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -72,6 +73,30 @@ pub struct FileInfo {
     pub warning: Option<&'static str>,
     /// Too large for Bluetooth.
     pub needs_wifi: bool,
+}
+
+/// A file that was offered, and by or to whom.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileNotice {
+    pub contact: String,
+    pub username: String,
+    pub message: Message,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileList {
+    /// Bytes that files take up, or will when they arrive.
+    pub used: u64,
+    pub limit: u64,
+    /// Newest first.
+    pub files: Vec<FileNotice>,
+}
+
+/// A received picture that the app can show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub kind: &'static str,
+    pub bytes: Vec<u8>,
 }
 
 fn pieces(size: u64) -> u64 {
@@ -357,6 +382,19 @@ pub(crate) enum Checked {
 }
 
 impl Stored {
+    /// The picture in this file, if it is one that can be shown.
+    pub fn picture(&self) -> Result<Picture, CoreError> {
+        if self.file.size > picture::MAX_SHOWN_BYTES {
+            return Err(CoreError::NotAPicture);
+        }
+        let mut bytes = Vec::new();
+        let Checked::Good = self.read_into(&mut bytes)? else {
+            return Err(CoreError::FileUnavailable);
+        };
+        let kind = picture::kind(&bytes).ok_or(CoreError::NotAPicture)?;
+        Ok(Picture { kind, bytes })
+    }
+
     /// Writes the readable file, and checks all of it on the way.
     pub fn read_into(&self, mut to: impl Write) -> Result<Checked, CoreError> {
         let vault = Vault::new(&self.file.key);
@@ -426,8 +464,32 @@ impl Core {
         self.tidy_files()
     }
 
+    fn used_by_files(&self) -> Result<u64, CoreError> {
+        Ok(self.storage.kept_files()?.iter().map(|row| row.size).sum())
+    }
+
+    /// The newest files with all contacts.
+    pub(crate) fn file_list(&self) -> Result<FileList, CoreError> {
+        let contacts = self.storage.contacts()?;
+        let mut files = Vec::new();
+        for row in self.storage.file_messages(SHOWN_FILES)? {
+            if let Some(contact) = contacts.iter().find(|c| c.public_key == row.contact) {
+                files.push(FileNotice {
+                    contact: hex(&row.contact),
+                    username: contact.username.clone(),
+                    message: self.shown(&row)?,
+                });
+            }
+        }
+        Ok(FileList {
+            used: self.used_by_files()?,
+            limit: MAX_ALL_BYTES,
+            files,
+        })
+    }
+
     fn check_room(&self, size: u64) -> Result<(), CoreError> {
-        let used: u64 = self.storage.kept_files()?.iter().map(|row| row.size).sum();
+        let used = self.used_by_files()?;
         if used + size > MAX_ALL_BYTES {
             return Err(CoreError::FilesFull);
         }
@@ -638,16 +700,35 @@ impl Core {
     /// Ends every file with a contact, because the conversation is deleted.
     pub(crate) fn end_files(&self, contact: &[u8]) -> Result<(), CoreError> {
         for row in self.storage.files_with(contact)? {
-            let id = Id::try_from(row.message_id.as_slice()).map_err(|_| E2eeError::Damaged)?;
-            match (row.outgoing, row.state.as_str()) {
-                (true, OFFERED) => self.cancel(&row)?,
-                (false, OFFERED | GETTING | PAUSED | NO_SPACE) => {
-                    self.note(contact, &id, FileNote::Declined)?;
-                }
-                _ => {}
-            }
+            self.say_ended(&row)?;
         }
         Ok(self.storage.forget_files(contact)?)
+    }
+
+    /// The same for one file, because its message is deleted.
+    pub(crate) fn end_file(
+        &self,
+        contact: &[u8],
+        outgoing: bool,
+        id: &Id,
+    ) -> Result<(), CoreError> {
+        if let Some(row) = self.storage.file(contact, outgoing, id)? {
+            self.say_ended(&row)?;
+            self.storage.forget_file(&row)?;
+        }
+        Ok(())
+    }
+
+    /// Tells the other device, unless the file was finished.
+    fn say_ended(&self, row: &FileRow) -> Result<(), CoreError> {
+        let id = Id::try_from(row.message_id.as_slice()).map_err(|_| E2eeError::Damaged)?;
+        match (row.outgoing, row.state.as_str()) {
+            (true, OFFERED) => self.cancel(row),
+            (false, OFFERED | GETTING | PAUSED | NO_SPACE) => {
+                self.note(&row.contact, &id, FileNote::Declined)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The offer could not be delivered, so nobody will ask for the file.

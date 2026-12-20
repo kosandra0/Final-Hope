@@ -22,8 +22,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use finalhope_core::{
-    AlertNote, CoreError, Found, GroupMessage, Message, News, Node, SharedPlace, Snapshot,
-    console::Output,
+    AlertNote, CoreError, FileList, Found, GroupMessage, Message, News, Node, SharedPlace,
+    Snapshot, console::Output,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -96,6 +96,11 @@ fn set_shows_typing(state: State<'_, AppState>, enabled: bool) -> Result<Snapsho
 }
 
 #[tauri::command(async)]
+fn set_keep_days(state: State<'_, AppState>, days: u32) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_keep_days(days))
+}
+
+#[tauri::command(async)]
 fn typing(state: State<'_, AppState>, id: String, now: bool) -> Result<(), Code> {
     state.with(|node| node.typing(&id, now))
 }
@@ -158,6 +163,32 @@ fn send_text(state: State<'_, AppState>, id: String, text: String) -> Result<(),
 #[tauri::command(async)]
 fn delete_messages(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
     state.change(|node| node.delete_messages(&id))
+}
+
+#[tauri::command(async)]
+fn delete_message(
+    state: State<'_, AppState>,
+    chat: String,
+    message: String,
+    outgoing: bool,
+) -> Result<Snapshot, Code> {
+    state.change(|node| node.delete_message(&chat, &message, outgoing))
+}
+
+#[tauri::command(async)]
+fn files(state: State<'_, AppState>) -> Result<FileList, Code> {
+    state.with(Node::files)
+}
+
+/// Returns the media type and the content in base64.
+#[tauri::command(async)]
+fn picture(
+    state: State<'_, AppState>,
+    id: String,
+    message: String,
+) -> Result<(&'static str, String), Code> {
+    let picture = state.with(|node| node.picture(&id, &message))?;
+    Ok((picture.kind, BASE64_STANDARD.encode(picture.bytes)))
 }
 
 /// The page reads the file that the person chose and hands it over in parts.
@@ -353,6 +384,7 @@ pub fn run() {
             set_relay,
             set_shows_typing,
             typing,
+            set_keep_days,
             send_alert,
             alerts,
             set_lan,
@@ -366,6 +398,9 @@ pub fn run() {
             set_muted,
             send_text,
             delete_messages,
+            delete_message,
+            files,
+            picture,
             begin_file,
             add_file_part,
             finish_file,

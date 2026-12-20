@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::{
     AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION,
     console::{self, Output},
-    files::{Checked, Getting, Stored, Upload},
+    files::{Checked, FileList, Getting, Picture, Stored, Upload},
     groups::{self, Group, GroupMessage, parse_group},
     messaging::{self, Peer, SharedPlace, hex, parse_key},
     search::{Found, Search},
@@ -36,6 +36,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(45);
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
 /// How often Bluetooth is checked, because the person can turn it off elsewhere.
 const BLUETOOTH_CHECK: Duration = Duration::from_secs(3);
+/// How often messages that are too old are looked for.
+const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Links that start this close together were opened at the same moment.
 const TWINS: Duration = Duration::from_secs(2);
 /// While a file arrives, the page is told this often.
@@ -161,6 +163,8 @@ pub struct Snapshot {
     pub relay: bool,
     /// Let contacts see when we are writing to them.
     pub shows_typing: bool,
+    /// Days that messages are kept on this device, or 0 for ever.
+    pub keep_days: u32,
     /// Messages between other people that wait on this device.
     pub carried: u32,
     pub lan: LanState,
@@ -204,6 +208,20 @@ impl Node {
             on_news: OnceLock::new(),
         }));
         node.restart_lan()?;
+        let shared = Arc::downgrade(&node.0);
+        thread::spawn(move || {
+            loop {
+                thread::sleep(CLEAN_EVERY);
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let node = Self(shared);
+                let changed = node.state().core.expire();
+                if matches!(changed, Ok(true)) {
+                    node.changed();
+                }
+            }
+        });
         Ok(node)
     }
 
@@ -239,6 +257,7 @@ impl Node {
             background: state.core.background_wanted()?,
             relay: state.core.relay_wanted()?,
             shows_typing: state.core.shows_typing()?,
+            keep_days: state.core.keep_days()?,
             carried: state.core.carried_count()?,
             unread_alerts: state.core.unread_alerts()?,
             lan: state.lan_state(),
@@ -538,6 +557,42 @@ impl Node {
                 state.pump(&key)
             }
         }
+    }
+
+    pub fn set_keep_days(&self, days: u32) -> Result<(), CoreError> {
+        self.state().core.set_keep_days(days)
+    }
+
+    /// Deletes one message with a contact, or in a group, on this device only.
+    pub fn delete_message(
+        &self,
+        chat: &str,
+        message: &str,
+        outgoing: bool,
+    ) -> Result<(), CoreError> {
+        let id = parse_group(message).map_err(|_| CoreError::NotAllowed)?;
+        let state = self.state();
+        if let Ok(group) = parse_group(chat) {
+            return state.core.delete_group_message(&group, &id, outgoing);
+        }
+        let key = parse_key(chat)?;
+        if let Some(link) = state.links.get(&key) {
+            link.getting.borrow_mut().take_if(|now| now.id == id);
+        }
+        state.core.delete_message(&key, &id, outgoing)?;
+        state.pump(&key)
+    }
+
+    pub fn files(&self) -> Result<FileList, CoreError> {
+        self.state().core.file_list()
+    }
+
+    /// A received file as a picture, to show it. Nothing is saved.
+    pub fn picture(&self, id: &str, message: &str) -> Result<Picture, CoreError> {
+        let key = parse_key(id)?;
+        let file = parse_group(message).map_err(|_| CoreError::FileUnavailable)?;
+        let stored = self.state().core.stored_file(&key, &file, true)?;
+        stored.picture()
     }
 
     fn upload(&self) -> MutexGuard<'_, Option<Upload>> {
