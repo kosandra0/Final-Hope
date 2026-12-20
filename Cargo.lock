@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-ble"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "windows",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-channel"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "finalhope-identity",
  "snow",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "finalhope-ble",
@@ -1259,7 +1259,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-desktop"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "finalhope-ble",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-domain"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-e2ee"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chacha20poly1305",
  "finalhope-identity",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-identity"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-internet"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "if-addrs",
  "iroh",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-lan"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "if-addrs",
@@ -1331,7 +1331,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-protocol"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "finalhope-identity",
  "getrandom 0.4.4",
@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-storage"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "finalhope-username"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
