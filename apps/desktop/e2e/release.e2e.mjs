@@ -27,7 +27,12 @@ const waitFor = async (wanted, seconds = 30) => {
   }
 };
 const tap = async (wanted, what) => {
-  const at = await waitFor(wanted);
+  // The dashboard is longer than the phone's screen, so scroll down until it shows.
+  let at = await waitFor(wanted, 10);
+  for (let i = 0; !at && i < 4; i++) {
+    sh("input swipe 360 1150 360 450 300");
+    at = await waitFor(wanted, 4);
+  }
   if (!at) throw new Error(`not on the phone's screen: ${what}`);
   sh(`input tap ${at[0]} ${at[1]}`);
   await sleep(1000);

@@ -92,7 +92,8 @@ try {
   await pc.click("Accept file");
   check("the voice note arrives", await eventually(async () => (await lastFile(pc))?.file.state === "received", 120), `${(await lastFile(pc))?.file.size} bytes`);
   await pc.click("Listen");
-  check("the PC can play it", await eventually(() => pc.js(`document.querySelector("audio.sound")?.readyState >= 1`), 15));
+  const playable = await eventually(() => pc.js(`document.querySelector("audio.sound")?.readyState >= 1`), 15);
+  check("the PC can play it", playable, playable ? "" : await pc.js(`JSON.stringify({ audio: Boolean(document.querySelector("audio.sound")), error: document.querySelector("audio.sound")?.error?.code, buttons: [...document.querySelectorAll(".log button")].map((b) => b.textContent), alerts: [...document.querySelectorAll(".log [role=alert]")].map((a) => a.textContent), canPlay: document.createElement("audio").canPlayType("audio/webm;codecs=opus") })`));
   await pc.shot("n3-voice.png");
 
   // Search, with the result opened in its conversation.
