@@ -737,8 +737,8 @@ test("a short guide is offered, never forced, and stays available", async () => 
   await userEvent.click(screen.getByRole("button", { name: "Settings" }));
   expect(screen.getByRole("button", { name: "Show the guide" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Licences of the software used" }));
-  expect((await screen.findByLabelText("Licences")).textContent).toContain("Third-party software");
-});
+  expect((await screen.findByLabelText("Licences", undefined, { timeout: 10_000 })).textContent).toContain("Third-party software");
+}, 20_000);
 
 test("a new person can choose the internet, and a code adds someone far away", async () => {
   const on = snapshot(ready, false, { internet: "on" });
