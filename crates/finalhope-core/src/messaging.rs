@@ -322,6 +322,14 @@ impl Core {
                 .refresh_contact(key.as_bytes(), &username, &bundle)?;
         }
         self.storage.acks_direct(key.as_bytes())?;
+        if self.stop_expecting(&key)? {
+            self.add_contact(&Peer {
+                key,
+                username: username.clone(),
+                bundle: bundle.clone(),
+                carries,
+            })?;
+        }
         if self.is_added(&key)? {
             self.repeat_notices(&key)?;
         }
@@ -793,6 +801,15 @@ impl Core {
             }
         };
         Ok((id, bytes))
+    }
+
+    pub(crate) fn added_keys(&self) -> Result<Vec<PublicKey>, CoreError> {
+        let contacts = self.storage.contacts()?;
+        Ok(contacts
+            .iter()
+            .filter(|contact| contact.relationship == ADDED)
+            .filter_map(|contact| PublicKey::from_bytes(&contact.public_key))
+            .collect())
     }
 
     pub(crate) fn is_added(&self, key: &PublicKey) -> Result<bool, CoreError> {

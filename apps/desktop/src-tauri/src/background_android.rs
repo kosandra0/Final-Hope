@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use finalhope_core::{BluetoothState, LanState, Snapshot};
+use finalhope_core::{BluetoothState, InternetState, LanState, Snapshot};
 use jni::objects::JValue;
 
 use crate::android::with_class;
@@ -12,7 +12,9 @@ static RUNNING: Mutex<bool> = Mutex::new(false);
 
 /// There is nothing to wait for while every connection is off.
 pub fn follow(snapshot: &Snapshot) {
-    let connected = snapshot.lan != LanState::Off || snapshot.bluetooth != BluetoothState::Off;
+    let connected = snapshot.lan != LanState::Off
+        || snapshot.bluetooth != BluetoothState::Off
+        || snapshot.internet != InternetState::Off;
     let wanted = snapshot.background && connected;
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     if *running == wanted {

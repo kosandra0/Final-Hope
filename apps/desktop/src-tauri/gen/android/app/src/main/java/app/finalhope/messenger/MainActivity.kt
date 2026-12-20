@@ -15,6 +15,7 @@ class MainActivity : TauriActivity() {
   override fun onRequestPermissionsResult(request: Int, names: Array<String>, results: IntArray) {
     super.onRequestPermissionsResult(request, names, results)
     Locator.answered(this, request)
+    Bluetooth.answered(this, request, names)
   }
 
   override fun onStart() {

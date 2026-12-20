@@ -23,7 +23,7 @@ use windows::{
                 GattDeviceService, GattSession, GattWriteOption,
             },
         },
-        Radios::RadioState,
+        Radios::{Radio as SystemRadio, RadioAccessStatus, RadioState},
     },
     Foundation::TypedEventHandler,
     Storage::Streams::{DataReader, DataWriter, IBuffer},
@@ -92,6 +92,24 @@ fn radio_problem() -> Option<Problem> {
     };
     // Windows returns nothing at all when there is no adapter.
     check().unwrap_or(Some(Problem::Unsupported))
+}
+
+/// Turns Bluetooth on if Windows lets apps do that. The person asked for it.
+pub fn turn_on() {
+    let turn = || -> Result<()> {
+        if SystemRadio::RequestAccessAsync()?.join()? == RadioAccessStatus::Allowed {
+            let radio = BluetoothAdapter::GetDefaultAsync()?
+                .join()?
+                .GetRadioAsync()?
+                .join()?;
+            if radio.State()? != RadioState::On {
+                radio.SetStateAsync(RadioState::On)?.join()?;
+            }
+        }
+        Ok(())
+    };
+    // If it fails, the app keeps saying that Bluetooth is turned off.
+    let _ = turn();
 }
 
 impl Radio for WindowsRadio {

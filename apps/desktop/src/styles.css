@@ -894,6 +894,16 @@ button.urgent:hover:enabled {
 .log > li:not(.day, .first) {
   animation: arrive 220ms var(--fh-ease);
 }
+.guide {
+  grid-column: 1 / -1;
+}
+.licences {
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .sound {
   display: block;
   width: min(20rem, 100%);
@@ -1064,6 +1074,120 @@ textarea {
   resize: none;
 }
 
+/* Glitch layer: decoration only, and off with reduced motion. */
+.shell > .field {
+  opacity: 0.4;
+}
+.shell > nav,
+.shell > main {
+  position: relative;
+}
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0 0 0.75rem;
+  padding-bottom: 0.5rem;
+  color: var(--fh-text-muted);
+  font-size: 0.7rem;
+  border-bottom: 1px dashed var(--fh-border);
+}
+.hud .clock {
+  margin-left: auto;
+}
+.hud .pulse {
+  color: var(--fh-green);
+  animation: chroma 700ms steps(6);
+}
+[data-tear] .shell > main {
+  animation: tear 400ms steps(1);
+}
+[data-tear] :is(.glitch, .brand, h2) {
+  animation: chroma 400ms steps(5);
+}
+[data-tear] .signal {
+  animation: jolt 400ms steps(2) 2;
+}
+/* A bright line runs down when a screen opens. */
+.shell > main::before {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  height: 3px;
+  background: var(--fh-green);
+  box-shadow: 0 0 18px 4px rgb(61 220 132 / 45%);
+  opacity: 0;
+  animation: scan 520ms linear;
+  pointer-events: none;
+  content: "";
+}
+button:hover:enabled:not(.main) {
+  animation: chroma 220ms steps(3);
+}
+.links .link:hover {
+  box-shadow: -3px 0 0 #ff4d6d, 3px 0 0 #4de1ff;
+}
+.log li:last-child .bubble {
+  animation: chroma 320ms steps(4);
+}
+.peer.internet line {
+  stroke: var(--fh-amber);
+  stroke-dasharray: 2 5;
+}
+.peer.internet circle {
+  fill: var(--fh-amber);
+}
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.code input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.online {
+  margin-top: 1.25rem;
+}
+@keyframes chroma {
+  0% {
+    text-shadow: -3px 0 #ff4d6d, 3px 0 #4de1ff;
+  }
+  35% {
+    text-shadow: 4px 0 #ff4d6d, -2px 0 #4de1ff;
+  }
+  70% {
+    text-shadow: -1px 0 #ff4d6d, 2px 0 #4de1ff;
+  }
+}
+@keyframes tear {
+  0% {
+    clip-path: polygon(0 0, 100% 0, 100% 22%, 98% 22%, 98% 27%, 100% 27%, 100% 100%, 0 100%, 0 64%, 2% 64%, 2% 58%, 0 58%);
+    transform: translateX(3px);
+  }
+  30% {
+    clip-path: polygon(0 0, 100% 0, 100% 70%, 97% 70%, 97% 74%, 100% 74%, 100% 100%, 0 100%, 0 31%, 3% 31%, 3% 24%, 0 24%);
+    transform: translateX(-4px);
+  }
+  60% {
+    clip-path: none;
+    transform: translateX(2px);
+  }
+  80% {
+    transform: none;
+  }
+}
+@keyframes scan {
+  from {
+    opacity: 0.9;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100vh);
+  }
+}
 @keyframes arrive {
   from {
     opacity: 0;

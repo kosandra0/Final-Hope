@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use finalhope_domain::DeliveryState;
 
-use crate::{BluetoothState, Core, CoreError, LanState, Route, Session, VERSION};
+use crate::{BluetoothState, Core, CoreError, InternetState, LanState, Route, Session, VERSION};
 
 const MAX_INPUT_BYTES: usize = 128;
 
@@ -40,6 +40,7 @@ pub struct Linked {
 fn route_name(route: Route) -> &'static str {
     match route {
         Route::Bluetooth => "BLUETOOTH",
+        Route::Internet => "INTERNET",
         Route::Lan => "WI-FI",
     }
 }
@@ -94,6 +95,7 @@ pub fn run(
     core: &Core,
     lan: LanState,
     bluetooth: BluetoothState,
+    internet: InternetState,
     peers: &[Linked],
     input: &str,
 ) -> Output {
@@ -109,6 +111,12 @@ pub fn run(
         BluetoothState::TurnedOff => "TURNED OFF IN SYSTEM SETTINGS",
         BluetoothState::NotAllowed => "NOT ALLOWED",
         BluetoothState::Failed => "FAILED TO START",
+    };
+    let internet = match internet {
+        InternetState::Off => "OFF",
+        InternetState::Waiting => "ON, NO CONNECTION NOW",
+        InternetState::On => "ON",
+        InternetState::Failed => "FAILED TO START",
     };
     let relay = if core.relay_wanted().unwrap_or(false) {
         "ON"
@@ -136,17 +144,18 @@ pub fn run(
         "diagnostics" => text(queue(core).map(|queue| {
             let on = |route| peers.iter().filter(|peer| peer.route == route).count();
             format!(
-                "FINAL-HOPE {VERSION} on {} {}\nWi-Fi:      {lan}, {} connected\nBluetooth:  {bluetooth}, {} connected\nCarrying:   {relay}\n{queue}",
+                "FINAL-HOPE {VERSION} on {} {}\nWi-Fi:      {lan}, {} connected\nBluetooth:  {bluetooth}, {} connected\nInternet:   {internet}, {} connected\nCarrying:   {relay}\n{queue}",
                 std::env::consts::OS,
                 std::env::consts::ARCH,
                 on(Route::Lan),
                 on(Route::Bluetooth),
+                on(Route::Internet),
             )
         })),
         "help" => Output::Text(HELP.into()),
         "version" => Output::Text(format!("FINAL-HOPE {VERSION}")),
         "status" => Output::Text(format!(
-            "Core:      READY\nIdentity:  {}\nWi-Fi:     {lan}\nBluetooth: {bluetooth}\nCarrying:  {relay}\nConnected: {}",
+            "Core:      READY\nIdentity:  {}\nWi-Fi:     {lan}\nBluetooth: {bluetooth}\nInternet:  {internet}\nCarrying:  {relay}\nConnected: {}",
             match core.session() {
                 Session::Ready { .. } => "ACTIVE ON THIS DEVICE",
                 Session::NeedsProfile => "NOT CREATED",
@@ -155,16 +164,19 @@ pub fn run(
             peers.len()
         )),
         "transports" => Output::Text(format!(
-            "Local Wi-Fi:   {lan}\nBluetooth LE:  {bluetooth}\nWi-Fi Direct:  NOT BUILT YET"
+            "Local Wi-Fi:   {lan}\nBluetooth LE:  {bluetooth}\nInternet:      {internet}\nWi-Fi Direct:  NOT BUILT YET"
         )),
         "privacy" => Output::Text(
-            "Local Wi-Fi and Bluetooth are off until you turn them on.
+            "Every connection is off until you turn it on.
 While local Wi-Fi is on, this device announces a random number on the local network.
 While Bluetooth is on, this device announces itself to devices nearby, without your name.
 Devices that connect can see your username, public keys and this device's address.
 While carrying messages is on, contacts who pass on your messages see who they are from and for.
 Messages are end-to-end encrypted. This encryption has not been independently reviewed.
-Nothing is sent to the internet."
+While the internet connection is on, public servers run by the makers of iroh help devices find each other.
+Those servers see your public key, your internet address and when you are connected, but never a message.
+A contact, or anyone with your code, who connects over the internet can learn your internet address.
+While the internet connection is off, nothing is sent to the internet."
                 .into(),
         ),
         "clear" => Output::Clear,

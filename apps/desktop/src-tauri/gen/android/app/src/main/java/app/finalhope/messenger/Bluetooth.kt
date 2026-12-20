@@ -2,6 +2,8 @@ package app.finalhope.messenger
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -16,9 +18,14 @@ import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelUuid
+import android.provider.Settings
+import androidx.core.location.LocationManagerCompat
 import java.util.UUID
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -32,6 +39,9 @@ import java.util.concurrent.TimeUnit
 @SuppressLint("MissingPermission") // start() checks it, and later failures are caught.
 object Bluetooth {
   // The same numbers as `Problem` in bluetooth_android.rs.
+  private const val REQUEST = 1
+  private val SEARCHING =
+    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
   private const val WORKING = 0
   private const val UNSUPPORTED = 1
   private const val TURNED_OFF = 2
@@ -61,7 +71,6 @@ object Bluetooth {
     @Volatile var open = true
   }
 
-  private var asked = false
   private var context: Context? = null
   private var server: BluetoothGattServer? = null
   private var outgoing: BluetoothGattCharacteristic? = null
@@ -84,10 +93,7 @@ object Bluetooth {
     this.context = context
     failed = false
     val problem = problem()
-    if (problem != WORKING) {
-      if (problem == NOT_ALLOWED) ask()
-      return problem
-    }
+    if (problem != WORKING) return problem
     return try {
       val opened = manager(context)?.openGattServer(context, Callbacks(instance, info)) ?: return FAILED
       server = opened
@@ -207,11 +213,57 @@ object Bluetooth {
       emptyArray()
     }
 
-  private fun ask() {
-    val activity = Background.activity.get()
-    if (asked || activity == null) return
-    asked = true
-    activity.runOnUiThread { activity.requestPermissions(permissions(), 1) }
+  /**
+   * What the person can do so that this device finds others: 0 nothing, 1 allow Bluetooth, 2 turn
+   * it on, 3 allow the location, 4 turn on the location. Until Android 11, searching needs the last two.
+   */
+  @JvmStatic
+  fun needs(context: Context): Int {
+    val adapter = manager(context)?.adapter ?: return 0
+    val old = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    val place = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager?
+    return when {
+      !granted(context, permissions()) -> 1
+      !adapter.isEnabled -> 2
+      old && !granted(context, SEARCHING) -> 3
+      old && place != null && !LocationManagerCompat.isLocationEnabled(place) -> 4
+      else -> 0
+    }
+  }
+
+  private fun granted(context: Context, names: Array<String>) =
+    names.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+  /** Asks for the next thing that is needed. Android shows the question, never this app. */
+  @JvmStatic
+  fun fix(context: Context) {
+    val activity = Background.activity.get() ?: return
+    activity.runOnUiThread { fix(activity, needs(context)) }
+  }
+
+  private fun fix(activity: Activity, need: Int) {
+    try {
+      when (need) {
+        1 -> activity.requestPermissions(permissions(), REQUEST)
+        2 -> activity.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        3 -> activity.requestPermissions(SEARCHING, REQUEST)
+        4 -> activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+      }
+    } catch (_: RuntimeException) {
+      // The page keeps showing what is missing.
+    }
+  }
+
+  /** The person answered Android's question about a permission. */
+  fun answered(activity: Activity, request: Int, names: Array<String>) {
+    if (request != REQUEST || names.isEmpty()) return
+    if (granted(activity, names)) {
+      fix(activity, needs(activity))
+    } else if (names.none { activity.shouldShowRequestPermissionRationale(it) }) {
+      // Android no longer asks, so only its settings can change this.
+      val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+      activity.startActivity(settings.setData(Uri.fromParts("package", activity.packageName, null)))
+    }
   }
 
   private fun service(): BluetoothGattService {

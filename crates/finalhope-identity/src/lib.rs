@@ -111,6 +111,11 @@ impl Identity {
         PublicKey(self.0.verifying_key().to_bytes())
     }
 
+    /// The private key itself, for a transport that proves the same identity.
+    pub fn secret(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(self.0.to_bytes())
+    }
+
     pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_LENGTH] {
         self.0.sign(message).to_bytes()
     }

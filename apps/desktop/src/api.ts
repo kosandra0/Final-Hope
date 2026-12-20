@@ -8,7 +8,7 @@ export type Session =
   | { state: "ready"; profile: Profile }
   | { state: "identity_problem"; problem: "key_missing" | "key_unreadable" | "key_mismatch" };
 
-export type Nearby = { id: string; username: string; short_code: string; route: "bluetooth" | "lan"; typing: boolean; typing_in: string | null };
+export type Nearby = { id: string; username: string; short_code: string; route: "bluetooth" | "internet" | "lan"; typing: boolean; typing_in: string | null };
 
 export type Conversation = {
   id: string;
@@ -96,6 +96,9 @@ export type GroupMessage = {
   copies: { username: string; state: string; file: string | null }[];
 };
 
+/** What the person can do so that the phone finds others over Bluetooth. */
+export type BluetoothNeed = "allow" | "turn_on" | "allow_location" | "turn_on_location";
+
 export type Snapshot = {
   version: string;
   session: Session;
@@ -105,12 +108,20 @@ export type Snapshot = {
   relay: boolean;
   /** Let contacts see when we are writing to them. */
   shows_typing: boolean;
+  /** Our messages that were not delivered yet. */
+  waiting: number;
   /** Days that messages are kept on this device, or 0 for ever. */
   keep_days: number;
   carried: number;
   unread_alerts: number;
   lan: "off" | "on" | "failed";
   bluetooth: "off" | "on" | "unsupported" | "turned_off" | "not_allowed" | "failed";
+  /** `waiting`: turned on, but without a connection to the internet now. */
+  internet: "off" | "waiting" | "on" | "failed";
+  /** What others enter to add this person over the internet. */
+  code: string | null;
+  /** People whose code was entered, but who were never connected yet. */
+  expected: { id: string; short_code: string }[];
   nearby: Nearby[];
   conversations: Conversation[];
   groups: Group[];
@@ -133,6 +144,11 @@ export const api = {
   setRelay: (enabled: boolean) => invoke<Snapshot>("set_relay", { enabled }),
   setLan: (enabled: boolean) => invoke<Snapshot>("set_lan", { enabled }),
   setBluetooth: (enabled: boolean) => invoke<Snapshot>("set_bluetooth", { enabled }),
+  bluetoothNeeds: () => invoke<BluetoothNeed | null>("bluetooth_needs"),
+  fixBluetooth: () => invoke<void>("fix_bluetooth"),
+  setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
+  addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
+  stopExpecting: (id: string) => invoke<Snapshot>("stop_expecting", { id }),
   connectTo: (address: string) => invoke<Snapshot>("connect_to", { address }),
   addContact: (id: string) => invoke<Snapshot>("add_contact", { id }),
   blockContact: (id: string) => invoke<Snapshot>("block_contact", { id }),
@@ -208,6 +224,8 @@ const MESSAGES: Record<string, string> = {
   lan_unavailable: "Turn on local Wi-Fi first.",
   address_invalid: "Enter a local address with a port, such as 192.168.1.6:40000.",
   address_no_answer: "Nothing answered at that address.",
+  code_invalid: "That isn't a complete FINAL-HOPE code. Copy the whole code, which starts with FH.",
+  code_own: "That is your own code. Enter the other person's code.",
   profile_exists: "This device already has a profile.",
 };
 

@@ -1,5 +1,6 @@
 //! Application services shared by the desktop and Android apps.
 
+mod code;
 pub mod console;
 mod files;
 mod groups;
@@ -14,7 +15,7 @@ pub use files::{
 };
 pub use groups::{Copy, Group, GroupMember, GroupMessage};
 pub use messaging::{AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
-pub use node::{BluetoothState, LanState, Nearby, Node, Route, Snapshot};
+pub use node::{BluetoothState, Expected, InternetState, LanState, Nearby, Node, Route, Snapshot};
 pub use search::Found;
 
 use std::{
@@ -29,7 +30,7 @@ use std::{
 use messaging::hex;
 
 use finalhope_e2ee::{E2eeError, Vault};
-use finalhope_identity::{Identity, IdentityError, KeyProtector, KeyStore};
+use finalhope_identity::{Identity, IdentityError, KeyProtector, KeyStore, PublicKey};
 use finalhope_protocol::Id;
 use finalhope_storage::{ProfileRow, Storage, StorageError};
 use finalhope_username::{Username, UsernameError};
@@ -38,6 +39,9 @@ use serde::Serialize;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REDUCED_MOTION: &str = "reduced_motion";
 const LAN: &str = "lan";
+const INTERNET: &str = "internet";
+const EXPECTED: &str = "expected";
+const MAX_EXPECTED: usize = 50;
 const BLUETOOTH: &str = "bluetooth";
 const BACKGROUND: &str = "background";
 const RELAY: &str = "relay";
@@ -106,6 +110,10 @@ pub enum CoreError {
     LanUnavailable,
     #[error("the address is not valid")]
     BadAddress,
+    #[error("the contact code is not valid")]
+    BadCode,
+    #[error("the contact code belongs to this device")]
+    OwnCode,
     #[error("no device answered at that address")]
     NoAnswer,
 }
@@ -153,6 +161,8 @@ impl CoreError {
             Self::LanUnavailable => "lan_unavailable",
             Self::BadAddress => "address_invalid",
             Self::NoAnswer => "address_no_answer",
+            Self::BadCode => "code_invalid",
+            Self::OwnCode => "code_own",
         }
     }
 }
@@ -308,6 +318,61 @@ impl Core {
 
     pub fn set_bluetooth_wanted(&self, wanted: bool) -> Result<(), CoreError> {
         self.turn(BLUETOOTH, wanted)
+    }
+
+    /// Off until the person turns it on, because servers on the internet help.
+    pub fn internet_wanted(&self) -> Result<bool, CoreError> {
+        self.is_on(INTERNET)
+    }
+
+    pub fn set_internet_wanted(&self, wanted: bool) -> Result<(), CoreError> {
+        self.turn(INTERNET, wanted)
+    }
+
+    /// People whose code was entered, but who were never connected yet. They
+    /// become contacts when they prove who they are.
+    pub(crate) fn expected(&self) -> Result<Vec<PublicKey>, CoreError> {
+        let list = self.storage.setting(EXPECTED)?.unwrap_or_default();
+        Ok(list
+            .split(',')
+            .filter_map(|key| messaging::parse_key(key).ok())
+            .collect())
+    }
+
+    fn set_expected(&self, keys: &[PublicKey]) -> Result<(), CoreError> {
+        let list: Vec<_> = keys.iter().map(|key| hex(key.as_bytes())).collect();
+        Ok(self.storage.set_setting(EXPECTED, &list.join(","))?)
+    }
+
+    /// Returns false if the person is already known, and then is a contact now.
+    pub(crate) fn expect(&self, key: &PublicKey) -> Result<bool, CoreError> {
+        if self.our_key()? == *key {
+            return Err(CoreError::OwnCode);
+        }
+        if self.storage.contact(key.as_bytes())?.is_some() {
+            self.accept_contact(key)?;
+            return Ok(false);
+        }
+        let mut keys = self.expected()?;
+        if !keys.contains(key) {
+            if keys.len() >= MAX_EXPECTED {
+                return Err(CoreError::GroupFull);
+            }
+            keys.push(*key);
+            self.set_expected(&keys)?;
+        }
+        Ok(true)
+    }
+
+    /// Returns whether this person was expected.
+    pub(crate) fn stop_expecting(&self, key: &PublicKey) -> Result<bool, CoreError> {
+        let mut keys = self.expected()?;
+        let before = keys.len();
+        keys.retain(|other| other != key);
+        if keys.len() != before {
+            self.set_expected(&keys)?;
+        }
+        Ok(keys.len() != before)
     }
 
     /// Keep working while the app is not on screen. Only Android asks.

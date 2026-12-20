@@ -18,12 +18,13 @@ use std::{
 use finalhope_ble::{Problem, Radio, Running};
 use finalhope_channel::{Sender, connect};
 use finalhope_identity::{KeyProtector, PublicKey};
+use finalhope_internet::Internet;
 use finalhope_lan::{Config, Lan};
 use finalhope_protocol::{Id, packet::Packet};
 use serde::Serialize;
 
 use crate::{
-    AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION,
+    AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION, code,
     console::{self, Output},
     files::{Checked, FileList, Getting, Picture, Stored, To, Upload},
     groups::{self, Group, GroupMessage, parse_group},
@@ -49,6 +50,8 @@ const OUT_QUEUE: usize = 1024;
 const MAX_WAITING_PIECES: usize = 64;
 /// Bluetooth needs about a second for this, so nothing urgent waits longer.
 const BLUETOOTH_PART_BYTES: usize = 2 * 1024;
+/// Mobile data can be slow too.
+const INTERNET_PART_BYTES: usize = 16 * 1024;
 /// More packets than this in the window means the other device misbehaves.
 const FLOOD_PACKETS: usize = 2_000;
 const FLOOD_WINDOW: Duration = Duration::from_secs(10);
@@ -60,6 +63,7 @@ type Close = Arc<dyn Fn() + Send + Sync>;
 #[serde(rename_all = "snake_case")]
 pub enum Route {
     Bluetooth,
+    Internet,
     Lan,
 }
 
@@ -97,6 +101,8 @@ struct State {
     next_number: u64,
     lan: Option<Lan>,
     lan_failed: bool,
+    internet: Option<Internet>,
+    internet_failed: bool,
     bluetooth: Option<Arc<dyn Running>>,
     bluetooth_state: BluetoothState,
 }
@@ -117,6 +123,16 @@ struct Shared {
 #[serde(rename_all = "snake_case")]
 pub enum LanState {
     Off,
+    On,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InternetState {
+    Off,
+    /// Turned on, but without a connection to the internet now.
+    Waiting,
     On,
     Failed,
 }
@@ -156,6 +172,13 @@ pub struct Nearby {
     pub typing_in: Option<String>,
 }
 
+/// Someone whose code was entered, but who was never connected yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Expected {
+    pub id: String,
+    pub short_code: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
     pub version: &'static str,
@@ -166,12 +189,18 @@ pub struct Snapshot {
     pub relay: bool,
     /// Let contacts see when we are writing to them.
     pub shows_typing: bool,
+    /// Our messages that were not delivered yet.
+    pub waiting: usize,
     /// Days that messages are kept on this device, or 0 for ever.
     pub keep_days: u32,
     /// Messages between other people that wait on this device.
     pub carried: u32,
     pub lan: LanState,
     pub bluetooth: BluetoothState,
+    pub internet: InternetState,
+    /// What others enter to add this person over the internet.
+    pub code: Option<String>,
+    pub expected: Vec<Expected>,
     pub unread_alerts: u32,
     pub nearby: Vec<Nearby>,
     pub conversations: Vec<Conversation>,
@@ -200,6 +229,8 @@ impl Node {
                 next_number: 0,
                 lan: None,
                 lan_failed: false,
+                internet: None,
+                internet_failed: false,
                 bluetooth: None,
                 bluetooth_state: BluetoothState::Off,
             }),
@@ -211,6 +242,7 @@ impl Node {
             on_news: OnceLock::new(),
         }));
         node.restart_lan()?;
+        node.restart_internet()?;
         let shared = Arc::downgrade(&node.0);
         thread::spawn(move || {
             loop {
@@ -262,11 +294,23 @@ impl Node {
             background: state.core.background_wanted()?,
             relay: state.core.relay_wanted()?,
             shows_typing: state.core.shows_typing()?,
+            waiting: state.core.unfinished_states()?.len(),
             keep_days: state.core.keep_days()?,
             carried: state.core.carried_count()?,
             unread_alerts: state.core.unread_alerts()?,
             lan: state.lan_state(),
             bluetooth: state.bluetooth_state,
+            internet: state.internet_state(),
+            code: state.core.our_key().ok().map(|key| code::write(&key)),
+            expected: state
+                .core
+                .expected()?
+                .iter()
+                .map(|key| Expected {
+                    id: hex(key.as_bytes()),
+                    short_code: key.short_code(),
+                })
+                .collect(),
             nearby,
             conversations: state.core.conversations()?,
             groups: state.core.groups()?,
@@ -275,15 +319,15 @@ impl Node {
 
     pub fn create_profile(&self, username: &str) -> Result<(), CoreError> {
         self.state().core.create_profile(username)?;
-        self.restart_lan()
+        self.restart_lan()?;
+        self.restart_internet()
     }
 
     pub fn rename(&self, username: &str) -> Result<(), CoreError> {
         let mut state = self.state();
         state.core.rename(username)?;
         // Linked devices learn the new name when they connect again.
-        state.close_links(Route::Lan);
-        state.close_links(Route::Bluetooth);
+        state.close_all();
         Ok(())
     }
 
@@ -299,8 +343,7 @@ impl Node {
         let state = self.state();
         state.core.set_relay_wanted(enabled)?;
         // Linked devices learn about it when they connect again.
-        state.close_links(Route::Lan);
-        state.close_links(Route::Bluetooth);
+        state.close_all();
         Ok(())
     }
 
@@ -328,6 +371,7 @@ impl Node {
             &state.core,
             state.lan_state(),
             state.bluetooth_state,
+            state.internet_state(),
             &peers,
             input,
         )
@@ -366,6 +410,68 @@ impl Node {
             state.lan = started.ok();
         }
         Ok(())
+    }
+
+    pub fn set_internet(&self, enabled: bool) -> Result<(), CoreError> {
+        let unchanged = {
+            let state = self.state();
+            state.core.set_internet_wanted(enabled)?;
+            enabled && state.internet.is_some()
+        };
+        if unchanged {
+            return Ok(());
+        }
+        self.restart_internet()
+    }
+
+    fn restart_internet(&self) -> Result<(), CoreError> {
+        let mut state = self.state();
+        state.internet = None;
+        state.internet_failed = false;
+        state.close_links(Route::Internet);
+        let ready = matches!(state.core.session(), Session::Ready { .. });
+        if ready && state.core.internet_wanted()? {
+            let secret = state.core.unlocked()?.identity.secret();
+            let [wanted, serving, telling] = [(); 3].map(|()| Arc::downgrade(&self.0));
+            let started = Internet::start(
+                &secret,
+                Arc::new(move || {
+                    let keys = wanted
+                        .upgrade()
+                        .map(|shared| Self(shared).state().to_dial());
+                    keys.and_then(Result::ok).unwrap_or_default()
+                }),
+                Arc::new(move |stream| serve_internet(&serving, stream)),
+                Arc::new(move || {
+                    if let Some(shared) = telling.upgrade() {
+                        Self(shared).changed();
+                    }
+                }),
+            );
+            state.internet_failed = started.is_err();
+            state.internet = started.ok();
+        }
+        Ok(())
+    }
+
+    /// Adds the person whose code this is, as soon as they can be reached.
+    pub fn add_by_code(&self, text: &str) -> Result<(), CoreError> {
+        let key = code::read(text).ok_or(CoreError::BadCode)?;
+        let state = self.state();
+        match state.links.get(&key) {
+            Some(link) => {
+                state.core.add_contact(&link.peer)?;
+                state.pump(&key)
+            }
+            None => state.core.expect(&key).map(|_| ()),
+        }
+    }
+
+    pub fn stop_expecting(&self, id: &str) -> Result<(), CoreError> {
+        self.state()
+            .core
+            .stop_expecting(&parse_key(id)?)
+            .map(|_| ())
     }
 
     /// Makes Bluetooth available. It stays off until `set_bluetooth`.
@@ -920,6 +1026,7 @@ impl Node {
         };
         if state.links.get(&channel.peer).is_some_and(better)
             || (route == Route::Bluetooth && state.bluetooth_state != BluetoothState::On)
+            || (route == Route::Internet && state.internet.is_none())
         {
             return None;
         }
@@ -951,6 +1058,7 @@ impl Node {
         let close = Arc::clone(close);
         let part_bytes = match route {
             Route::Bluetooth => BLUETOOTH_PART_BYTES,
+            Route::Internet => INTERNET_PART_BYTES,
             Route::Lan => usize::MAX,
         };
         thread::spawn(move || write_packets(sender, &queue, part_bytes, &close));
@@ -1055,6 +1163,34 @@ impl State {
             (Some(_), _) => LanState::On,
             (None, true) => LanState::Failed,
             (None, false) => LanState::Off,
+        }
+    }
+
+    fn internet_state(&self) -> InternetState {
+        match (&self.internet, self.internet_failed) {
+            (Some(internet), _) if internet.is_online() => InternetState::On,
+            (Some(_), _) => InternetState::Waiting,
+            (None, true) => InternetState::Failed,
+            (None, false) => InternetState::Off,
+        }
+    }
+
+    /// Contacts, and those who should become one, without a link as good as one
+    /// over the internet.
+    fn to_dial(&self) -> Result<Vec<[u8; 32]>, CoreError> {
+        let mut keys = self.core.added_keys()?;
+        keys.extend(self.core.expected()?);
+        keys.retain(|key| {
+            self.links
+                .get(key)
+                .is_none_or(|link| link.route < Route::Internet)
+        });
+        Ok(keys.iter().map(|key| *key.as_bytes()).collect())
+    }
+
+    fn close_all(&self) {
+        for link in self.links.values() {
+            (link.close)();
         }
     }
 
@@ -1280,6 +1416,22 @@ fn serve_bluetooth(node: &Weak<Shared>, stream: finalhope_ble::Stream) {
         stream.incoming,
         stream.writer,
         Route::Bluetooth,
+        stream.opened_by_us,
+        stream.close,
+        move || patience.set(SILENCE_LIMIT),
+    );
+}
+
+fn serve_internet(node: &Weak<Shared>, stream: finalhope_internet::Stream) {
+    let Some(shared) = node.upgrade() else {
+        (stream.close)();
+        return;
+    };
+    let patience = stream.reader.patience();
+    Node(shared).serve(
+        stream.reader,
+        stream.writer,
+        Route::Internet,
         stream.opened_by_us,
         stream.close,
         move || patience.set(SILENCE_LIMIT),

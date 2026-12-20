@@ -99,6 +99,32 @@ impl Radio for Phone {
     }
 }
 
+/// What the person can do so that searching works. The numbers are explained in
+/// `Bluetooth.needs`.
+pub fn needs() -> Option<&'static str> {
+    let code = with_class("Bluetooth", |env, context, class| {
+        let context = [JValue::Object(context)];
+        env.call_static_method(class, "needs", "(Landroid/content/Context;)I", &context)?
+            .i()
+    });
+    match code {
+        Ok(1) => Some("allow"),
+        Ok(2) => Some("turn_on"),
+        Ok(3) => Some("allow_location"),
+        Ok(4) => Some("turn_on_location"),
+        _ => None,
+    }
+}
+
+/// Lets Android ask the person for the next thing that is needed.
+pub fn fix() {
+    let _ = with_class("Bluetooth", |env, context, class| {
+        let context = [JValue::Object(context)];
+        env.call_static_method(class, "fix", "(Landroid/content/Context;)V", &context)?
+            .v()
+    });
+}
+
 impl Running for Active {
     fn problem(&self) -> Option<Problem> {
         let problem = problem(with_class("Bluetooth", |env, _, class| {

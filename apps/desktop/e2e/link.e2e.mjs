@@ -6,8 +6,8 @@ import { check, finish, removeFolders, resetPhone, sleep, startPhone, startWindo
 
 const [exe, scratch, kind, times = "20"] = process.argv.slice(2);
 const command = kind === "bluetooth" ? "set_bluetooth" : "set_lan";
-const LIMIT_MS = 120_000;
-const HOLD_SECONDS = 150;
+const LIMIT_MS = Number(process.env.LIMIT ?? 120) * 1000;
+const HOLD_SECONDS = Number(process.env.HOLD ?? 150);
 const [data, webview] = ["data", "webview"].map((name) => mkdtempSync(join(scratch, `link-${name}-`)));
 const linked = async (app) => (await app.invoke("load")).nearby.length === 1;
 

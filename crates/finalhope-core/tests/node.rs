@@ -1651,3 +1651,72 @@ fn a_file_for_a_group_is_fetched_by_each_member_who_wants_it() {
     b.node.delete_messages(&id).unwrap();
     assert!(on_disk(&b).is_empty());
 }
+
+#[test]
+fn a_code_makes_contacts_as_soon_as_the_person_is_reached() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let code = b.node.snapshot().unwrap().code.unwrap();
+    let own = a.node.snapshot().unwrap().code.unwrap();
+    assert!(matches!(a.node.add_by_code(&own), Err(CoreError::OwnCode)));
+    assert!(matches!(
+        a.node.add_by_code("FH.x"),
+        Err(CoreError::BadCode)
+    ));
+    a.node
+        .add_by_code(&format!("My FINAL-HOPE code: {code}"))
+        .unwrap();
+    a.node.add_by_code(&code).unwrap();
+    let snapshot = a.node.snapshot().unwrap();
+    assert_eq!(snapshot.expected.len(), 1);
+    assert!(snapshot.conversations.is_empty());
+    let a = a.restart();
+    assert_eq!(a.node.snapshot().unwrap().expected.len(), 1);
+
+    let _wire = join(&a, &b);
+    wait("the contact", || {
+        !a.node.snapshot().unwrap().conversations.is_empty()
+    });
+    let snapshot = a.node.snapshot().unwrap();
+    assert!(snapshot.expected.is_empty());
+    assert_eq!(snapshot.conversations[0].username, "bobby");
+    assert_eq!(snapshot.conversations[0].relationship, "added");
+    a.node.send_text(&b.id_at(&a), "from far away").unwrap();
+    let a_at_b = a.id_at(&b);
+    wait("the message", || b.texts(&a_at_b) == ["from far away"]);
+}
+
+#[test]
+fn an_expected_person_can_be_given_up() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    a.node
+        .add_by_code(&b.node.snapshot().unwrap().code.unwrap())
+        .unwrap();
+    let expected = a.node.snapshot().unwrap().expected;
+    a.node.stop_expecting(&expected[0].id).unwrap();
+    assert!(a.node.snapshot().unwrap().expected.is_empty());
+}
+
+/// Needs the internet, so it only runs when asked for.
+#[test]
+#[ignore = "uses public servers"]
+fn two_apps_talk_over_the_internet_with_only_a_code() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    a.node.set_internet(true).unwrap();
+    b.node.set_internet(true).unwrap();
+    a.node
+        .add_by_code(&b.node.snapshot().unwrap().code.unwrap())
+        .unwrap();
+    let started = Instant::now();
+    while a.node.snapshot().unwrap().nearby.is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(90), "no link");
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(a.node.snapshot().unwrap().nearby[0].route, Route::Internet);
+    a.node.send_text(&b.id_at(&a), "over the internet").unwrap();
+    let a_at_b = a.id_at(&b);
+    wait("the message", || b.texts(&a_at_b) == ["over the internet"]);
+    b.node.set_internet(false).unwrap();
+    wait("the end of the link", || {
+        a.node.snapshot().unwrap().nearby.is_empty()
+    });
+}

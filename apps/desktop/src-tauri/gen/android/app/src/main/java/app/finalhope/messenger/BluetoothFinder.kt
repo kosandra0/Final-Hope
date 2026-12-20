@@ -130,6 +130,8 @@ object BluetoothFinder {
   private var scanner: BluetoothLeScanner? = null
   private var triedAt = 0L
   private var nextId = 1
+  /** Devices that are being connected to. Many adapters can't search at the same time. */
+  private var dialling = 0
   private val links = HashMap<Int, Link>()
   /** Kept as objects: an address alone does not say what kind of address it is. */
   private val found = HashMap<String, BluetoothDevice>()
@@ -145,8 +147,8 @@ object BluetoothFinder {
     context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
 
   /**
-   * Until Android 11, searching needs the location permission. The app does not ask for it here:
-   * without it the phone can still be found by others.
+   * Until Android 11, searching needs the location permission (see Bluetooth.needs). Without it
+   * the phone can still be found by others.
    */
   private fun allowed(context: Context): Boolean {
     val permission =
@@ -160,7 +162,7 @@ object BluetoothFinder {
   @Synchronized
   fun search(context: Context) {
     val now = SystemClock.elapsedRealtime()
-    if (scanner != null || !allowed(context) || (triedAt != 0L && now - triedAt < RETRY_MS)) return
+    if (scanner != null || dialling > 0 || !allowed(context) || (triedAt != 0L && now - triedAt < RETRY_MS)) return
     triedAt = now
     // Not every adapter can fit service data in its advertisement.
     val service = ParcelUuid(Bluetooth.SERVICE)
@@ -225,6 +227,8 @@ object BluetoothFinder {
     val (link, device) =
       synchronized(this) {
         val device = found[address] ?: return 0
+        pause()
+        dialling++
         Link(nextId++).also { links[it.id] = it } to device
       }
     val ready =
@@ -243,6 +247,7 @@ object BluetoothFinder {
       } catch (_: RuntimeException) {
         false
       }
+    synchronized(this) { dialling-- }
     if (ready) {
       link.gatt?.let { link.pace.use(it) }
       return link.id

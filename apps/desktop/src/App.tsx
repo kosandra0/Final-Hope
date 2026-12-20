@@ -1,9 +1,14 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
+import { About } from "./About";
 import { Avatar } from "./Avatar";
+import { BluetoothHelp } from "./BluetoothHelp";
 import { Decoded } from "./Decoded";
 import { Emergency } from "./Emergency";
+import { Faraway } from "./Faraway";
 import { Field } from "./Field";
+import { Guide } from "./Guide";
+import { Hud, useTearing } from "./Hud";
 import { Icon } from "./Icon";
 import { Messages } from "./Messages";
 import { ROUTES } from "./routes";
@@ -15,6 +20,12 @@ type View = (typeof VIEWS)[number];
 /** Windows keeps the app working while its window is open, even minimised. */
 const ANDROID = /Android/.test(navigator.userAgent);
 const LAN = { off: "Off", on: "On", failed: "Couldn't start" };
+const INTERNET = {
+  off: "Off",
+  waiting: "On, waiting for the internet",
+  on: "On",
+  failed: "Couldn't start",
+};
 const BLUETOOTH = {
   off: "Off",
   on: "On",
@@ -33,6 +44,7 @@ const KEY_PROBLEMS: Record<Extract<Session, { state: "identity_problem" }>["prob
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [failure, setFailure] = useState<string>();
+  const [online, setOnline] = useState(true);
 
   useEffect(() => {
     const refresh = () => api.load().then(setSnapshot, (code) => setFailure(errorMessage(code)));
@@ -81,7 +93,23 @@ export function App() {
           Your identity is created and kept on this device. There is no account, phone number or email. Other people
           could pick the same name, so a name alone doesn't prove who someone is.
         </p>
-        <UsernameForm action="Create identity" submit={api.createProfile} onDone={setSnapshot} />
+        <UsernameForm
+          action="Create identity"
+          submit={async (username) => {
+            const made = await api.createProfile(username);
+            // A problem with the internet is shown on the Dashboard.
+            return online ? api.setInternet(true).catch(() => made) : made;
+          }}
+          onDone={setSnapshot}
+        />
+        <label className="check online">
+          <input type="checkbox" checked={online} onChange={(event) => setOnline(event.target.checked)} />
+          Also connect over the internet, with Wi-Fi or mobile data
+        </label>
+        <p className="muted">
+          Public servers then help your devices find each other. They see your internet address, but can't read your
+          messages. You can change this at any time.
+        </p>
       </Notice>
     );
   }
@@ -154,17 +182,19 @@ function UsernameForm(props: {
 }
 
 /** The state of the connections in a few words, shown on every screen. */
-function stateText({ lan, bluetooth, nearby }: Snapshot): string {
+function stateText({ lan, bluetooth, internet, nearby }: Snapshot): string {
   if (nearby.length > 0) return nearby.length === 1 ? "1 device linked" : `${nearby.length} devices linked`;
-  if (lan === "on" || bluetooth === "on") return "Looking for devices";
-  return lan === "off" && bluetooth === "off" ? "Not searching" : "Can't search";
+  if (lan === "on" || bluetooth === "on" || internet === "on") return "Looking for devices";
+  return lan === "off" && bluetooth === "off" && internet === "off" ? "Not searching" : "Can't search";
 }
 
 function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
   const [view, setView] = useState<View>("Dashboard");
   const [chat, setChat] = useState<string>();
   const { snapshot, profile } = props;
-  const on = snapshot.lan === "on" || snapshot.bluetooth === "on";
+  const on = snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on";
+  const still = snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  useTearing(still);
   const unread = [...snapshot.conversations, ...snapshot.groups].reduce((sum, { unread }) => sum + unread, 0);
   const openChat = (id: string) => {
     setView("Messages");
@@ -172,6 +202,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   };
   return (
     <div className="shell">
+      <Field still={still} own={false} />
       <nav aria-label="Main" style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
         <p className="brand"><Icon name="Dashboard" />FINAL-HOPE</p>
         {VIEWS.map((name) => (
@@ -184,6 +215,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
         <p className="muted version">v{snapshot.version}</p>
       </nav>
       <main data-view={view} key={view}>
+        <Hud snapshot={snapshot} />
         {snapshot.unread_alerts > 0 && view !== "Emergency" && (
           <div className="warning incoming" role="alert">
             <p>Emergency alert from a contact</p>
@@ -191,7 +223,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
           </div>
         )}
         <div className="title">
-          <Decoded text={view} still={snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches} />
+          <Decoded text={view} still={still} />
           <p className="state" data-on={on}>{stateText(snapshot)}</p>
         </div>
         {view === "Dashboard" && <Dashboard profile={profile} snapshot={snapshot} onChange={props.onChange} openChat={openChat} />}
@@ -213,6 +245,7 @@ function Dashboard(props: {
   const { profile, snapshot } = props;
   const [error, setError] = useState<string>();
   const [address, setAddress] = useState("");
+  const [guide, setGuide] = useState(false);
   const run = (change: Promise<Snapshot>) => {
     setError(undefined);
     return change.then(props.onChange, (code) => setError(errorMessage(code)));
@@ -220,10 +253,21 @@ function Dashboard(props: {
   // A connection with a problem is still switched on, and starts when it can.
   const lan = snapshot.lan !== "off";
   const bluetooth = snapshot.bluetooth !== "off";
+  const internet = snapshot.internet !== "off";
   return (
     <div className="dashboard">
+      {guide ? (
+        <Guide close={() => setGuide(false)} />
+      ) : (
+        snapshot.conversations.length === 0 && (
+          <section className="guide">
+            <p>New here? A short guide explains how to find people and what the app can and can't do.</p>
+            <button onClick={() => setGuide(true)}>Show the guide</button>
+          </section>
+        )
+      )}
       <section className="me" aria-labelledby="identity">
-        <Signal name={profile.username} on={snapshot.lan === "on" || snapshot.bluetooth === "on"} nearby={snapshot.nearby} />
+        <Signal name={profile.username} on={snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on"} nearby={snapshot.nearby} />
         <h2 id="identity">Your identity</h2>
         <dl>
           <dt>Username</dt>
@@ -232,11 +276,23 @@ function Dashboard(props: {
           <dd className="mono">{profile.short_code}</dd>
           <dt>Created</dt>
           <dd>{new Date(profile.created_at_ms).toLocaleString()}</dd>
+          <dt>Waiting to be sent</dt>
+          <dd>{snapshot.waiting === 0 ? "Nothing" : snapshot.waiting === 1 ? "1 message" : `${snapshot.waiting} messages`}</dd>
         </dl>
       </section>
       <section aria-labelledby="connections">
         <h2 id="connections">Connections</h2>
         <div className="links">
+          <div className="link" data-state={snapshot.internet}>
+            <Icon name="internet" />
+            <div>
+              <h3>Internet</h3>
+              <p>{INTERNET[snapshot.internet]}</p>
+            </div>
+            <button onClick={() => void run(api.setInternet(!internet))}>
+              {internet ? "Turn off internet" : "Turn on internet"}
+            </button>
+          </div>
           <div className="link" data-state={snapshot.lan}>
             <Icon name="wifi" />
             <div>
@@ -258,18 +314,26 @@ function Dashboard(props: {
             </button>
           </div>
         </div>
+        <BluetoothHelp state={snapshot.bluetooth} />
         <p>
-          {lan || bluetooth
+          {lan || bluetooth || internet
             ? "Devices that connect to this one can see your username and public key."
-            : "Turn on a connection to find people nearby. The internet isn't needed."}
+            : "Turn on Wi-Fi or Bluetooth to find people nearby, or the internet to reach contacts anywhere."}
         </p>
+        {internet && (
+          <p className="muted">
+            Over Wi-Fi or mobile data, public servers help to find your contacts. They see your internet address, but
+            can't read messages. Contacts can see your internet address too. Files use your data allowance.
+          </p>
+        )}
         <p className="error" role="alert">{error}</p>
       </section>
-      {(lan || bluetooth) && (
+      {internet && <Faraway snapshot={snapshot} onChange={props.onChange} />}
+      {(lan || bluetooth || internet) && (
         <section aria-labelledby="nearby">
           <h2 id="nearby">Connected now</h2>
           {snapshot.nearby.length === 0 && (
-            <p className="muted">Nobody yet. Open FINAL-HOPE on another device nearby and turn on the same connection there.</p>
+            <p className="muted">Nobody yet. Open FINAL-HOPE on the other device and turn on the same connection there.</p>
           )}
           <ul className="people">
             {snapshot.nearby.map((person) => {
@@ -389,6 +453,7 @@ const KEEP: Record<number, string> = { 0: "For ever", 7: "7 days", 30: "30 days"
 function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState<number>();
+  const [guide, setGuide] = useState(false);
   const keep = (days: number) => {
     setAsked(undefined);
     api.setKeepDays(days).then(props.onChange, (code) => setError(errorMessage(code)));
@@ -439,7 +504,7 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
         </label>
         <p className="muted">
           When two of your contacts can't reach each other, this device passes their messages on. Your contacts who
-          turn this on do the same for you. Whoever carries a message can't read it, but can see who it is from and
+          turn this on do the same for you, through up to three devices in a row. Whoever carries a message can't read it, but can see who it is from and
           who it is for. Turning this off deletes the messages you are carrying.
         </p>
         {props.snapshot.relay && <p>Messages waiting here for others: {props.snapshot.carried}</p>}
@@ -460,7 +525,7 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           Show contacts when I'm typing
         </label>
         <p className="muted">
-          Only the contact you are writing to sees it, and only while your devices are connected to each other. What you
+          Only the contact or group you are writing to sees it, and only while your devices are connected to each other. What you
           type is not sent before you press Send.
         </p>
       </section>
@@ -516,6 +581,15 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           </p>
         </section>
       )}
+      {guide ? (
+        <Guide close={() => setGuide(false)} />
+      ) : (
+        <section aria-labelledby="help">
+          <h2 id="help">Help</h2>
+          <button onClick={() => setGuide(true)}>Show the guide</button>
+        </section>
+      )}
+      <About version={props.snapshot.version} />
     </div>
   );
 }

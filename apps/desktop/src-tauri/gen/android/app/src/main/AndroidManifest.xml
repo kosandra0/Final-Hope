@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- INTERNET is Android's permission for any network socket, including local ones. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Needed to look up names on the internet and to notice a change of network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Lets the app hear other devices searching on the local network. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Bluetooth: find nearby devices, be found by them, and connect. Never used to work out a place. -->
@@ -15,7 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Asked for only when the person chooses to share their location, and used once. -->
+    <!-- Asked for only to share a place, which uses it once, or to search over Bluetooth on Android 11
+         and older, which demand it. The position itself is not read for Bluetooth. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Asked for only when the person records a voice note, which never happens in the background. -->

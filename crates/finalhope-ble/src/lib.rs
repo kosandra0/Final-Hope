@@ -17,7 +17,7 @@ mod windows_peripheral;
 
 pub use dialer::{Address, Dialer, Name, address_at_end};
 #[cfg(windows)]
-pub use windows_central::{Roles, WindowsRadio};
+pub use windows_central::{Roles, WindowsRadio, turn_on};
 
 use std::{
     io::{self, Read, Write},

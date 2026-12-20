@@ -9,11 +9,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
 finalhope-ble.workspace = true
 finalhope-channel.workspace = true
 finalhope-domain.workspace = true
 finalhope-e2ee.workspace = true
 finalhope-identity.workspace = true
+finalhope-internet.workspace = true
 finalhope-lan.workspace = true
 finalhope-protocol.workspace = true
 finalhope-storage.workspace = true

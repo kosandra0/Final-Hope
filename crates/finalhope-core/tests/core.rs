@@ -1,7 +1,7 @@
 use std::{fs, path::Path};
 
 use finalhope_core::{
-    BluetoothState, Core, IdentityProblem, LanState, Session,
+    BluetoothState, Core, IdentityProblem, InternetState, LanState, Session,
     console::{self, Output},
 };
 use finalhope_identity::{IdentityError, KeyProtector, KeyStore};
@@ -125,14 +125,28 @@ fn console_runs_only_listed_commands() {
     ] {
         assert!(
             matches!(
-                console::run(&core, LanState::Off, BluetoothState::Off, &[], command),
+                console::run(
+                    &core,
+                    LanState::Off,
+                    BluetoothState::Off,
+                    InternetState::Off,
+                    &[],
+                    command
+                ),
                 Output::Text(_)
             ),
             "{command}"
         );
     }
     assert_eq!(
-        console::run(&core, LanState::Off, BluetoothState::Off, &[], "clear"),
+        console::run(
+            &core,
+            LanState::Off,
+            BluetoothState::Off,
+            InternetState::Off,
+            &[],
+            "clear"
+        ),
         Output::Clear
     );
     let long = "a".repeat(10_000);
@@ -152,7 +166,14 @@ fn console_runs_only_listed_commands() {
     ] {
         assert!(
             matches!(
-                console::run(&core, LanState::Off, BluetoothState::Off, &[], command),
+                console::run(
+                    &core,
+                    LanState::Off,
+                    BluetoothState::Off,
+                    InternetState::Off,
+                    &[],
+                    command
+                ),
                 Output::Rejected(_)
             ),
             "{command}"

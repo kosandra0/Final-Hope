@@ -6,14 +6,17 @@ const FRAME_MS = 45;
 const WAVE_MS = 2600;
 const anyGlyph = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)]!;
 
-/** Cipher text behind the first screen. Waves pass through it, also where it is touched. */
-export function Field() {
+const HOVER_MS = 350;
+
+/** Cipher text behind every screen. Waves pass through it where it is touched, and behind the pointer. */
+export function Field({ still = false, own = true }: { still?: boolean; own?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current!;
     const paint = element.getContext?.("2d");
     if (!paint) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const quiet = still || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let moved = 0;
     let glyphs: string[] = [];
     let columns = 0;
     let waves: { x: number; y: number; start: number }[] = [];
@@ -66,17 +69,26 @@ export function Field() {
     };
     restart();
     addEventListener("resize", restart);
-    if (still) return () => removeEventListener("resize", restart);
-    const timer = setInterval(() => wave(Math.random() * element.width, element.height * 0.9), 4000);
+    if (quiet) return () => removeEventListener("resize", restart);
+    // Only the first screen has waves of its own. Elsewhere nothing is drawn while nobody does anything.
+    const timer = own ? setInterval(() => wave(Math.random() * element.width, element.height * 0.9), 4000) : undefined;
+    const follow = (event: PointerEvent) => {
+      const now = performance.now();
+      if (event.pointerType !== "mouse" || now - moved < HOVER_MS) return;
+      moved = now;
+      touch(event);
+    };
     wave(element.width / 2, element.height * 0.9);
     frame = requestAnimationFrame(loop);
     addEventListener("pointerdown", touch);
+    addEventListener("pointermove", follow);
     return () => {
       clearInterval(timer);
       cancelAnimationFrame(frame);
       removeEventListener("resize", restart);
       removeEventListener("pointerdown", touch);
+      removeEventListener("pointermove", follow);
     };
-  }, []);
+  }, [still, own]);
   return <canvas ref={canvas} className="field" aria-hidden="true" />;
 }

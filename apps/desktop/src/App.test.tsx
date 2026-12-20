@@ -29,10 +29,14 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   relay: false,
   shows_typing: true,
   keep_days: 0,
+  waiting: 0,
   carried: 0,
   unread_alerts: 0,
   lan: "off",
   bluetooth: "off",
+  internet: "off",
+  code: "FH.own-code",
+  expected: [],
   nearby: [],
   conversations: [],
   groups: [],
@@ -114,7 +118,7 @@ test("storage and key problems never offer a new identity", async () => {
 test("no connection is claimed", async () => {
   backend({ load: () => snapshot(ready) });
   render(<App />);
-  expect(await screen.findAllByText("Off")).toHaveLength(2);
+  expect(await screen.findAllByText("Off")).toHaveLength(3);
   expect(screen.getByText("Not searching")).toBeTruthy();
   expect(screen.getAllByText("Off")[0]).toBeTruthy();
   expect(screen.queryByText(/connected|online|delivered/i)).toBeNull();
@@ -720,4 +724,59 @@ test("a file in a group shows who has it, and can be taken back", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Accept file" }));
   expect(answer).toHaveBeenLastCalledWith({ id: "b0b", message: "f2", outgoing: false, answer: "accept" });
   expect(screen.getByRole("button", { name: "Voice note" })).toBeTruthy();
+});
+
+test("a short guide is offered, never forced, and stays available", async () => {
+  backend({ load: () => snapshot(ready, false, { waiting: 2 }) });
+  render(<App />);
+  expect(await screen.findByText("2 messages")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show the guide" }));
+  while (screen.queryByRole("button", { name: "Next" })) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByText(/doesn't call the police/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByRole("button", { name: "Show the guide" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Licences of the software used" }));
+  expect((await screen.findByLabelText("Licences")).textContent).toContain("Third-party software");
+});
+
+test("a new person can choose the internet, and a code adds someone far away", async () => {
+  const on = snapshot(ready, false, { internet: "on" });
+  const added = snapshot(ready, false, { internet: "on", expected: [{ id: "far", short_code: "FAAA-1111" }] });
+  backend({
+    load: () => snapshot({ state: "needs_profile" }),
+    create_profile: () => snapshot(ready),
+    set_internet: () => on,
+    add_by_code: ({ code }) => {
+      if (code === "nonsense") throw "code_invalid";
+      return added;
+    },
+    stop_expecting: () => on,
+  });
+  render(<App />);
+  expect((await screen.findByRole<HTMLInputElement>("checkbox", { name: /internet/ })).checked).toBe(true);
+  await userEvent.type(screen.getByLabelText("Username"), "alice");
+  await userEvent.click(screen.getByRole("button", { name: "Create identity" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Your code")).value).toBe("FH.own-code");
+  const field = screen.getByLabelText("Their code");
+  await userEvent.type(field, "nonsense");
+  await userEvent.click(screen.getByRole("button", { name: "Add person" }));
+  expect(await screen.findByText(/isn't a complete FINAL-HOPE code/)).toBeTruthy();
+  await userEvent.clear(field);
+  await userEvent.type(field, "FH.theirs");
+  await userEvent.click(screen.getByRole("button", { name: "Add person" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop waiting for FAAA-1111" }));
+  expect(screen.queryByText("FAAA-1111")).toBeNull();
+});
+
+test("the phone says what Bluetooth needs and offers the next step", async () => {
+  const fix = vi.fn();
+  backend({
+    load: () => snapshot(ready, false, { bluetooth: "turned_off" }),
+    bluetooth_needs: () => "turn_on",
+    fix_bluetooth: fix,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on the phone's Bluetooth" }));
+  expect(fix).toHaveBeenCalled();
 });

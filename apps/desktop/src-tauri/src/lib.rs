@@ -117,7 +117,48 @@ fn set_lan(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> 
 
 #[tauri::command(async)]
 fn set_bluetooth(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
-    state.change(|node| node.set_bluetooth(enabled))
+    let snapshot = state.change(|node| node.set_bluetooth(enabled))?;
+    if enabled {
+        ask_for_bluetooth();
+    }
+    Ok(snapshot)
+}
+
+/// The system asks the person, or turns Bluetooth on if it lets apps do that.
+fn ask_for_bluetooth() {
+    #[cfg(target_os = "android")]
+    bluetooth_android::fix();
+    #[cfg(windows)]
+    finalhope_ble::turn_on();
+}
+
+/// What is missing for finding others over Bluetooth, if the person can fix it.
+#[tauri::command(async)]
+fn bluetooth_needs() -> Option<&'static str> {
+    #[cfg(target_os = "android")]
+    return bluetooth_android::needs();
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
+#[tauri::command(async)]
+fn fix_bluetooth() {
+    ask_for_bluetooth();
+}
+
+#[tauri::command(async)]
+fn set_internet(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_internet(enabled))
+}
+
+#[tauri::command(async)]
+fn add_by_code(state: State<'_, AppState>, code: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.add_by_code(&code))
+}
+
+#[tauri::command(async)]
+fn stop_expecting(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.stop_expecting(&id))
 }
 
 #[tauri::command(async)]
@@ -389,6 +430,11 @@ pub fn run() {
             alerts,
             set_lan,
             set_bluetooth,
+            bluetooth_needs,
+            fix_bluetooth,
+            set_internet,
+            add_by_code,
+            stop_expecting,
             connect_to,
             add_contact,
             block_contact,
