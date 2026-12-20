@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">"FINAL-HOPE"</string>
+    <string name="main_activity_title">"FINAL-HOPE"</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_alerts">Emergency alerts</string>
+    <string name="channel_running">Background use</string>
+    <string name="note_new_message">New message</string>
+    <string name="note_alert">Emergency alert from a contact</string>
+    <string name="note_running">Staying connected to devices nearby</string>
+</resources>

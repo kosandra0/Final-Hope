@@ -1,0 +1,547 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { AlertNote, Conversation, Group, GroupMessage, Message, Session, Snapshot } from "./api";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+/** The app's own "something changed" event, which tests can trigger. */
+const events = vi.hoisted(() => ({ changed: () => {} }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (_name: string, callback: () => void) => {
+    events.changed = callback;
+    return () => {};
+  },
+}));
+
+import { App } from "./App";
+
+const ready: Session = {
+  state: "ready",
+  profile: { username: "pibu", short_code: "AAAA-BBBB-CCCC-DDDD", created_at_ms: 1 },
+};
+const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapshot> = {}): Snapshot => ({
+  version: "1.0.0",
+  session,
+  reduced_motion,
+  background: false,
+  relay: false,
+  shows_typing: true,
+  carried: 0,
+  unread_alerts: 0,
+  lan: "off",
+  bluetooth: "off",
+  nearby: [],
+  conversations: [],
+  groups: [],
+  ...more,
+});
+const bobby: Conversation = {
+  id: "b0b",
+  username: "bobby",
+  short_code: "BBBB-1111-2222-3333",
+  relationship: "added",
+  verified: false,
+  safety_number: "12345 67890",
+  name_conflict: false,
+  unread: 0,
+  last_text: null,
+  last_alert: null,
+  last_place: false,
+  last_file: false,
+  last_at_ms: null,
+};
+
+/** Answers each command; a thrown string stands for a backend error code. */
+function backend(answers: Record<string, (args: Record<string, unknown>) => unknown>) {
+  invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
+    const answer = answers[command];
+    if (!answer) throw new Error(`unexpected command ${command}`);
+    return answer(args);
+  });
+}
+
+beforeEach(() => {
+  invoke.mockReset();
+});
+afterEach(cleanup);
+
+test("first start creates a profile and shows the dashboard", async () => {
+  const create = vi.fn(() => snapshot(ready));
+  backend({ load: () => snapshot({ state: "needs_profile" }), create_profile: create });
+  render(<App />);
+  await userEvent.type(await screen.findByLabelText("Username"), "Pibu");
+  await userEvent.click(screen.getByRole("button", { name: "Create identity" }));
+  expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+  expect(create).toHaveBeenCalledWith({ username: "Pibu" });
+  expect(screen.getByText("AAAA-BBBB-CCCC-DDDD")).toBeTruthy();
+});
+
+test("a refused name is explained and the person stays on the form", async () => {
+  backend({
+    load: () => snapshot({ state: "needs_profile" }),
+    create_profile: () => {
+      throw "username_reserved";
+    },
+  });
+  render(<App />);
+  await userEvent.type(await screen.findByLabelText("Username"), "admin");
+  await userEvent.click(screen.getByRole("button", { name: "Create identity" }));
+  expect(await screen.findByText("That name is reserved. Choose another one.")).toBeTruthy();
+  expect(screen.getByLabelText("Username").getAttribute("aria-invalid")).toBe("true");
+});
+
+test("storage and key problems never offer a new identity", async () => {
+  backend({
+    load: () => {
+      throw "storage_damaged";
+    },
+  });
+  const { unmount } = render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("damaged");
+  expect(screen.queryByRole("button")).toBeNull();
+  unmount();
+
+  backend({ load: () => snapshot({ state: "identity_problem", problem: "key_missing" }) });
+  render(<App />);
+  expect((await screen.findByRole("alert")).textContent).toContain("missing");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("no connection is claimed", async () => {
+  backend({ load: () => snapshot(ready) });
+  render(<App />);
+  expect(await screen.findAllByText("Off")).toHaveLength(2);
+  expect(screen.getByText("Not searching")).toBeTruthy();
+  expect(screen.getAllByText("Off")[0]).toBeTruthy();
+  expect(screen.queryByText(/connected|online|delivered/i)).toBeNull();
+});
+
+test("console shows replies as plain text and can be cleared", async () => {
+  const replies: Record<string, unknown> = {
+    help: { kind: "text", text: "<b>commands</b>" },
+    dir: { kind: "rejected", text: "Unknown command." },
+    clear: { kind: "clear" },
+  };
+  backend({ load: () => snapshot(ready), run_console: ({ input }) => replies[input as string] });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Console" }));
+  const command = screen.getByLabelText("Command");
+  await userEvent.type(command, "help{Enter}");
+  expect(await screen.findByText("<b>commands</b>")).toBeTruthy();
+  await userEvent.type(command, "dir{Enter}");
+  expect(await screen.findByText("Unknown command.")).toBeTruthy();
+  await userEvent.type(command, "clear{Enter}");
+  expect(screen.getByRole("log").textContent).toBe("");
+});
+
+test("settings rename and reduce motion", async () => {
+  const renamed: Session = { ...ready, profile: { ...ready.profile, username: "new_name" } };
+  backend({
+    load: () => snapshot(ready),
+    rename: () => snapshot(renamed),
+    set_reduced_motion: ({ enabled }) => snapshot(renamed, enabled as boolean),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const name = screen.getByLabelText("Username") as HTMLInputElement;
+  await userEvent.clear(name);
+  await userEvent.type(name, "New_Name");
+  await userEvent.click(screen.getByRole("button", { name: "Save name" }));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(name.value).toBe("new_name");
+  await userEvent.click(screen.getByLabelText("Reduce motion"));
+  expect((screen.getByLabelText("Reduce motion") as HTMLInputElement).checked).toBe(true);
+  expect(document.documentElement.dataset.reducedMotion).toBe("true");
+});
+
+test("console survives browsers where scrollIntoView returns a promise", async () => {
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as Element["scrollIntoView"];
+  try {
+    backend({ load: () => snapshot(ready), run_console: () => ({ kind: "text", text: "reply" }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Console" }));
+    await userEvent.type(screen.getByLabelText("Command"), "help{Enter}");
+    expect(await screen.findByText("reply")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});
+
+test("local Wi-Fi is turned on by the person, and a nearby device can be added", async () => {
+  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "lan" as const, typing: false };
+  const on = snapshot(ready, false, { lan: "on", nearby: [near] });
+  const added = { ...on, conversations: [bobby] };
+  const turnOn = vi.fn(() => on);
+  backend({ load: () => snapshot(ready), set_lan: turnOn, add_contact: () => added, messages: () => [] });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on local Wi-Fi" }));
+  expect(turnOn).toHaveBeenCalledWith({ enabled: true });
+  await userEvent.click(await screen.findByRole("button", { name: "Add bobby" }));
+  expect(await screen.findByRole("region", { name: "Conversation with bobby" })).toBeTruthy();
+});
+
+test("a conversation shows text safely, honest states, and sends", async () => {
+  const list: Message[] = [
+    { id: "1", outgoing: false, text: "<img src=x onerror=alert(1)>", created_at_ms: 1, state: "delivered", alert: null, place: null, file: null },
+    { id: "2", outgoing: true, text: "hello", created_at_ms: 2, state: "sent_to_peer", alert: null, place: null, file: null },
+  ];
+  const send = vi.fn(({ text }: Record<string, unknown>) => {
+    list.push({ id: "3", outgoing: true, text: text as string, created_at_ms: 3, state: "queued", alert: null, place: null, file: null });
+  });
+  backend({
+    load: () => snapshot(ready, false, { conversations: [{ ...bobby, unread: 1 }] }),
+    messages: () => [...list],
+    send_text: send,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Messages/ }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeTruthy();
+  expect(document.querySelector("img")).toBeNull();
+  expect(screen.getByText(/Received by their device, not confirmed/)).toBeTruthy();
+  expect(screen.queryByText(/Delivered/)).toBeNull();
+  await userEvent.type(screen.getByLabelText("Message"), "new one");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(send).toHaveBeenCalledWith({ id: "b0b", text: "new one" });
+  expect(await screen.findByText(/Waiting to connect/)).toBeTruthy();
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("");
+  list[1]!.state = "delivered";
+  events.changed();
+  expect(await screen.findByText(/Delivered/)).toBeTruthy();
+});
+
+test("a failed send keeps what was typed", async () => {
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [],
+    send_text: () => {
+      throw "storage_unavailable";
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Messages/ }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  await userEvent.type(screen.getByLabelText("Message"), "keep me");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("could not be opened");
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("keep me");
+});
+
+test("requests must be accepted, and blocked people can't be written to", async () => {
+  let relationship: Conversation["relationship"] = "request";
+  const now = () => snapshot(ready, false, { conversations: [{ ...bobby, relationship, name_conflict: true }] });
+  backend({
+    load: now,
+    messages: () => [],
+    add_contact: () => ((relationship = "added"), now()),
+    block_contact: () => ((relationship = "blocked"), now()),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Messages/ }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  expect(screen.getByText(/Someone else you know uses this name/)).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Accept bobby" }));
+  expect(await screen.findByLabelText("Message")).toBeTruthy();
+  await userEvent.click(screen.getByText("Verify, block or delete"));
+  await userEvent.click(screen.getByRole("button", { name: "Block bobby" }));
+  expect(await screen.findByRole("button", { name: "Unblock bobby" })).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+});
+
+test("Bluetooth problems are explained, and the route is shown", async () => {
+  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "bluetooth" as const, typing: false };
+  const turn = vi.fn(({ enabled }: Record<string, unknown>) =>
+    snapshot(ready, false, enabled ? { bluetooth: "turned_off" } : {}),
+  );
+  let current = snapshot(ready);
+  backend({ load: () => current, set_bluetooth: turn, messages: () => [] });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on Bluetooth" }));
+  expect(await screen.findByText("Turned off in this device's settings")).toBeTruthy();
+  expect(screen.queryByText("Connect by address")).toBeNull();
+  current = snapshot(ready, false, { bluetooth: "on", nearby: [near], conversations: [bobby] });
+  events.changed();
+  expect(await screen.findByText("over Bluetooth")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Message" }));
+  expect(await screen.findByText(/Connected over Bluetooth/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+  await userEvent.click(screen.getByRole("button", { name: "Turn off Bluetooth" }));
+  expect(turn).toHaveBeenLastCalledWith({ enabled: false });
+});
+
+test("carrying messages is off until turned on, and says what others can see", async () => {
+  const setRelay = vi.fn(({ enabled }: Record<string, unknown>) =>
+    snapshot(ready, false, { relay: enabled as boolean, carried: 2 }),
+  );
+  backend({ load: () => snapshot(ready), set_relay: setRelay });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Settings/ }));
+  const box = screen.getByRole("checkbox", { name: "Carry messages between my contacts" });
+  expect(box).toHaveProperty("checked", false);
+  expect(screen.getByText(/can see who it is from/)).toBeTruthy();
+  expect(screen.queryByText(/waiting here for others/)).toBeNull();
+  await userEvent.click(box);
+  expect(setRelay).toHaveBeenCalledWith({ enabled: true });
+  expect(await screen.findByText("Messages waiting here for others: 2")).toBeTruthy();
+});
+
+test("an alert is reviewed before it goes to all contacts", async () => {
+  const carla = { ...bobby, id: "ca1", username: "carla" };
+  const stranger = { ...bobby, id: "5tr", username: "stranger", relationship: "request" as const };
+  const now = snapshot(ready, false, { conversations: [bobby, carla, stranger] });
+  const send = vi.fn((_: Record<string, unknown>) => now);
+  backend({ load: () => now, alerts: () => [], send_alert: send });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Emergency" }));
+  expect(screen.getByText(/can't reach emergency services/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review alert" })).toHaveProperty("disabled", true);
+  await userEvent.click(screen.getByRole("radio", { name: "I need medical help" }));
+  await userEvent.type(screen.getByRole("textbox"), "by the river");
+  await userEvent.click(screen.getByRole("button", { name: "Review alert" }));
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByText(/To your contacts \(2\): bobby, carla\. Connected now: 0\./)).toBeTruthy();
+  expect(screen.getByText(/location is not included/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Send alert" }));
+  expect(send).toHaveBeenCalledWith({ alert: "medical", text: "by the river" });
+  expect(await screen.findByRole("button", { name: "Review alert" })).toBeTruthy();
+});
+
+test("a received alert is announced and says whether the sender is verified", async () => {
+  const note: AlertNote = {
+    contact: "b0b", username: "bobby", verified: false, outgoing: false, alert: "danger", text: "<b>flood</b>",
+    sent_at_ms: 1, received_at_ms: 2, state: "delivered",
+  };
+  const mine = { ...note, outgoing: true, alert: "help" as const, text: "", sent_at_ms: 3 };
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby], unread_alerts: 1 }),
+    alerts: () => [note, mine, { ...mine, contact: "ca1", username: "carla", state: "queued" }],
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Show alert" }));
+  expect(await screen.findByText("bobby: Danger nearby")).toBeTruthy();
+  expect(screen.getByText("<b>flood</b>")).toBeTruthy();
+  expect(screen.getByText(/Not verified: this could be someone else/)).toBeTruthy();
+  expect(screen.getByText("Delivered to 1 of 2")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show alert" })).toBeNull();
+});
+
+test("messages are not read while the window is hidden", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const messages = vi.fn(() => []);
+  backend({ load: () => snapshot(ready, false, { conversations: [{ ...bobby, last_alert: "safe", last_text: "" }] }), messages });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby\s*I am safe/ }));
+  expect(messages).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(messages).toHaveBeenCalled();
+  hidden.mockRestore();
+});
+
+const street: Group = {
+  id: "9r0",
+  name: "Street",
+  status: "member",
+  owned: true,
+  owner: "",
+  members: [
+    { id: "me", username: "pibu", joined: true, owner: true, ourselves: true, contact: false },
+    { id: "b0b", username: "bobby", joined: true, owner: false, ourselves: false, contact: true },
+    { id: "ca1", username: "carol", joined: true, owner: false, ourselves: false, contact: false },
+  ],
+  unread: 0,
+  last_text: null,
+  last_at_ms: 1,
+};
+
+test("a group is made from chosen contacts, and sending shows each delivery", async () => {
+  let groups: Group[] = [];
+  let sent: GroupMessage[] = [];
+  const create = vi.fn((_: Record<string, unknown>) => {
+    groups = [street];
+    return street.id;
+  });
+  const send = vi.fn(({ text }: Record<string, unknown>) => {
+    const copies = [{ username: "bobby", state: "delivered" }, { username: "dave", state: "queued" }];
+    sent = [{ id: "1", outgoing: true, username: "bobby", text: String(text), created_at_ms: 1, copies }];
+  });
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby], groups }),
+    create_group: create,
+    group_messages: () => sent,
+    send_group_text: send,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "New group" }));
+  await userEvent.type(screen.getByLabelText("Name of the group"), "Street");
+  await userEvent.click(screen.getByLabelText("bobby"));
+  await userEvent.click(screen.getByRole("button", { name: "Create group" }));
+  expect(create).toHaveBeenCalledWith({ name: "Street", people: ["b0b"] });
+  // Carol is in the group but not a contact, and the app says what that means.
+  expect(await screen.findByText(/carol won't get your messages/)).toBeTruthy();
+  await userEvent.type(await screen.findByLabelText("Message"), "hello all");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(send).toHaveBeenCalledWith({ group: "9r0", text: "hello all" });
+  expect(await screen.findByText("Delivered to 1 of 2")).toBeTruthy();
+  expect(screen.getByText("dave: Waiting to connect")).toBeTruthy();
+});
+
+test("an invitation must be accepted before writing, and closing a group asks first", async () => {
+  let groups: Group[] = [{ ...street, owned: false, owner: "bobby", status: "invited" }];
+  const answer = vi.fn((_: Record<string, unknown>) => {
+    groups = [street];
+    return snapshot(ready, false, { conversations: [bobby], groups });
+  });
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby], groups }),
+    group_messages: () => [],
+    answer_group: answer,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /Street/ }));
+  expect(screen.getByText(/bobby invites you/)).toBeTruthy();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Join group" }));
+  expect(answer).toHaveBeenLastCalledWith({ group: "9r0", join: true });
+  expect(await screen.findByLabelText("Message")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Close group" }));
+  expect(answer).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Close it for everyone" }));
+  expect(answer).toHaveBeenLastCalledWith({ group: "9r0", join: false });
+});
+
+test("a place is shown before it is sent, and only then sent", async () => {
+  const sent = vi.fn((_: Record<string, unknown>) => undefined);
+  backend({ load: () => snapshot(ready, false, { conversations: [bobby] }), messages: () => [], send_place: sent });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await userEvent.click(screen.getByRole("button", { name: "Share a place" }));
+  const field = screen.getByLabelText("Latitude and longitude");
+  await userEvent.type(field, "near the bridge");
+  await userEvent.click(screen.getByRole("button", { name: "Review place" }));
+  expect(screen.getByText(/Write it like this/)).toBeTruthy();
+  await userEvent.clear(field);
+  await userEvent.type(field, "-12.5, 77.25");
+  await userEvent.click(screen.getByRole("button", { name: "Review place" }));
+  expect(screen.getByText("-12.50000, 77.25000")).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Send place" }));
+  expect(sent).toHaveBeenCalledWith({
+    id: "b0b",
+    place: { latitude: -12.5, longitude: 77.25, accuracy_m: null, taken_at_ms: expect.any(Number) },
+  });
+  expect(await screen.findByLabelText("Message")).toBeTruthy();
+});
+
+test("messages are deleted only after asking", async () => {
+  let messages: Message[] = [{ id: "1", outgoing: false, text: "secret", created_at_ms: 1, state: "delivered", alert: null, place: null, file: null }];
+  const remove = vi.fn((_: Record<string, unknown>) => {
+    messages = [];
+    return snapshot(ready, false, { conversations: [{ ...bobby }] });
+  });
+  backend({ load: () => snapshot(ready, false, { conversations: [bobby] }), messages: () => messages, delete_messages: remove });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await screen.findByText("secret");
+  await userEvent.click(screen.getByRole("button", { name: "Delete messages" }));
+  expect(screen.getByText(/bobby keeps any copies/)).toBeTruthy();
+  expect(remove).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Delete now" }));
+  expect(remove).toHaveBeenCalledWith({ id: "b0b" });
+  await vi.waitFor(() => expect(screen.queryByText("secret")).toBeNull());
+});
+
+test("a file is offered in parts, and only after asking", async () => {
+  const sent: string[] = [];
+  const finished = vi.fn((_: Record<string, unknown>) => undefined);
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [],
+    begin_file: ({ name, size }) => (expect([name, size]).toEqual(["notes.txt", 1_048_579]), 7),
+    add_file_part: ({ token, part }) => void (expect(token).toBe(7), sent.push(part as string)),
+    finish_file: finished,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Send a file" }));
+  await userEvent.upload(screen.getByLabelText("File to send to bobby"), new File(["a".repeat(1_048_576), "end"], "notes.txt"));
+  expect(screen.getByText(/Send notes.txt \(1.0 MB\) to bobby\?/)).toBeTruthy();
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Send file" }));
+  await vi.waitFor(() => expect(finished).toHaveBeenCalledWith({ token: 7 }));
+  expect(sent.map((part) => atob(part).length)).toEqual([1_048_576, 3]);
+  expect(atob(sent[1]!)).toBe("end");
+});
+
+test("a file that was offered is accepted, warned about and saved", async () => {
+  let state = "offered";
+  const answer = vi.fn((_: Record<string, unknown>) => {
+    state = "received";
+    return snapshot(ready, false, { conversations: [{ ...bobby }] });
+  });
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [
+      {
+        id: "f1", outgoing: false, text: "setup.exe", created_at_ms: 1, state: "delivered", alert: null, place: null,
+        file: { size: 2_500_000, state, done: 0, warning: "program", needs_wifi: true },
+      },
+    ],
+    answer_file: answer,
+    save_file: () => "setup (2).exe",
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await screen.findByText("setup.exe");
+  expect(screen.getByText(/2.5 MB · Wants to send you this file/)).toBeTruthy();
+  expect(screen.getByText(/can run a program/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Accept file" }));
+  expect(answer).toHaveBeenCalledWith({ id: "b0b", message: "f1", outgoing: false, answer: "accept" });
+  await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved in Downloads as setup (2).exe")).toBeTruthy();
+});
+
+test("typing is shown to a contact, and theirs is shown here", async () => {
+  const typing = vi.fn((_: Record<string, unknown>) => undefined);
+  let theirs = false;
+  backend({
+    load: () =>
+      snapshot(ready, false, {
+        conversations: [bobby],
+        nearby: [{ id: "b0b", username: "bobby", short_code: "BBBB", route: "lan", typing: theirs }],
+      }),
+    messages: () => [],
+    send_text: () => undefined,
+    typing,
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await screen.findByText(/Connected over/);
+  await userEvent.type(screen.getByLabelText("Message"), "hello");
+  expect(typing.mock.calls).toEqual([[{ id: "b0b", now: true }]]);
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(typing).toHaveBeenLastCalledWith({ id: "b0b", now: false });
+  expect(typing).toHaveBeenCalledTimes(2);
+
+  theirs = true;
+  act(() => events.changed());
+  expect(await screen.findByText("bobby is typing…")).toBeTruthy();
+  expect(screen.getByText("Typing…")).toBeTruthy();
+  // Nothing more arrives, so the page looks again by itself.
+  theirs = false;
+  await vi.waitFor(() => expect(screen.queryByText("bobby is typing…")).toBeNull(), 4000);
+});

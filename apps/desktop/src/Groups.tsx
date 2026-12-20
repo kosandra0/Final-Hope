@@ -1,0 +1,237 @@
+import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
+import { DayLine, DeleteMessages, MessageForm, STATES } from "./Messages";
+import { api, errorMessage, type Group, type GroupMessage, type Snapshot } from "./api";
+import { useVisible } from "./visible";
+
+/** What a group's status means for the person using this device. */
+export const GROUP_STATUS: Record<Group["status"], string> = {
+  invited: "You are invited",
+  joining: "Waiting for the owner's device to confirm",
+  member: "",
+  left: "You left",
+  removed: "You are no longer in this group",
+};
+
+export function NewGroup(props: {
+  snapshot: Snapshot;
+  close: () => void;
+  onCreated: (id: string, snapshot: Snapshot) => void;
+}) {
+  const people = props.snapshot.conversations.filter(({ relationship }) => relationship === "added");
+  const [name, setName] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const id = await api.createGroup(name, chosen);
+      props.onCreated(id, await api.load());
+    } catch (code) {
+      setError(errorMessage(code));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="chat" aria-label="New group">
+      <header>
+        <button className="back" onClick={props.close}><Icon name="back" /><span>Back</span></button>
+        <h2>New group</h2>
+      </header>
+      <form className="stacked" onSubmit={onSubmit}>
+        <label htmlFor="group-name">Name of the group</label>
+        <input id="group-name" value={name} maxLength={40} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+        <fieldset>
+          <legend>Invite</legend>
+          {people.length === 0 && <p className="muted">You have no contacts yet. Add someone from the dashboard first.</p>}
+          {people.map(({ id, username }) => (
+            <label key={id} className="check">
+              <input
+                type="checkbox"
+                checked={chosen.includes(id)}
+                onChange={(event) => setChosen((old) => (event.target.checked ? [...old, id] : old.filter((other) => other !== id)))}
+              />
+              {username}
+            </label>
+          ))}
+        </fieldset>
+        <p className="muted">
+          Everyone in the group can see its name and who is in it. Only you can invite or remove people. Members must
+          have added each other as contacts to get each other's messages.
+        </p>
+        <p className="error" role="alert">{error}</p>
+        <button type="submit" className="main" disabled={busy}>Create group</button>
+      </form>
+    </section>
+  );
+}
+
+/** One line about how far a message has come, without claiming more than is known. */
+function delivery(message: GroupMessage): string {
+  const done = message.copies.filter(({ state }) => state === "delivered").length;
+  return `Delivered to ${done} of ${message.copies.length}`;
+}
+
+export function GroupChat(props: {
+  group: Group;
+  snapshot: Snapshot;
+  close: () => void;
+  onChange: (snapshot: Snapshot) => void;
+}) {
+  const { group, snapshot } = props;
+  const [messages, setMessages] = useState<GroupMessage[]>([]);
+  const [error, setError] = useState<string>();
+  const [leaving, setLeaving] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  const visible = useVisible();
+
+  useEffect(() => {
+    if (!visible) return;
+    let current = true;
+    api.groupMessages(group.id).then(
+      (list) => current && setMessages(list),
+      (code) => current && setError(errorMessage(code)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [group.id, snapshot, visible]);
+
+  useEffect(() => {
+    void end.current?.scrollIntoView?.({ block: "nearest" });
+  }, [messages.length]);
+
+  const run = (change: Promise<Snapshot>) => {
+    setError(undefined);
+    setLeaving(false);
+    change.then(props.onChange, (code) => setError(errorMessage(code)));
+  };
+
+  const inside = group.status === "member";
+  const others = group.members.filter(({ ourselves }) => !ourselves);
+  const reachable = others.filter(({ joined, contact }) => joined && contact);
+  const unreachable = others.filter(({ joined, contact }) => joined && !contact);
+  const invitable = snapshot.conversations.filter(
+    ({ id, relationship }) => relationship === "added" && !group.members.some((member) => member.id === id),
+  );
+
+  return (
+    <section className="chat" aria-label={`Group ${group.name}`}>
+      <header>
+        <button className="back" onClick={props.close}><Icon name="back" /><span>Back</span></button>
+        <span className="avatar many" aria-hidden="true"><Icon name="group" /></span>
+        <div>
+          <h2>{group.name}</h2>
+          <p className="muted">
+            {GROUP_STATUS[group.status] || `${group.members.filter(({ joined }) => joined).length} in the group`}
+          </p>
+        </div>
+      </header>
+      {group.status === "invited" && (
+        <div>
+          <p>
+            {group.owner} invites you to this group. If you join, the others in it can see that you are there.
+          </p>
+          <div className="actions">
+            <button className="main" onClick={() => run(api.answerGroup(group.id, true))}>Join group</button>
+            <button onClick={() => run(api.answerGroup(group.id, false))}>Decline</button>
+          </div>
+        </div>
+      )}
+      {group.members.length > 0 && group.status !== "left" && (
+        <details>
+          <summary>People in this group</summary>
+          <ul className="people">
+            {group.members.map((member) => (
+              <li key={member.id}>
+                <span>
+                  {member.username}
+                  {member.ourselves && " (you)"}{" "}
+                  <span className="muted">
+                    {[member.owner && "made this group", !member.joined && "invited", !member.contact && !member.ourselves && "not your contact"]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                </span>
+                {group.owned && !member.ourselves && (
+                  <button onClick={() => run(api.removeFromGroup(group.id, member.id))}>Remove {member.username}</button>
+                )}
+              </li>
+            ))}
+            {group.owned && inside && invitable.map(({ id, username }) => (
+              <li key={id}>
+                <span className="muted">{username}</span>
+                <button onClick={() => run(api.inviteToGroup(group.id, id))}>Invite {username}</button>
+              </li>
+            ))}
+          </ul>
+          {(inside || group.status === "joining") && (
+            <div className="actions">
+              {leaving ? (
+                <>
+                  <button onClick={() => run(api.answerGroup(group.id, false))}>
+                    {group.owned ? "Close it for everyone" : "Leave now"}
+                  </button>
+                  <button onClick={() => setLeaving(false)}>Stay</button>
+                </>
+              ) : (
+                <button onClick={() => setLeaving(true)}>{group.owned ? "Close group" : "Leave group"}</button>
+              )}
+            </div>
+          )}
+        </details>
+      )}
+      {(messages.length > 0 || group.status === "left" || group.status === "removed") && (
+        <details>
+          <summary>{group.status === "left" || group.status === "removed" ? "Delete group from this device" : "Delete messages"}</summary>
+          <DeleteMessages others="Everyone else" onDelete={() => run(api.deleteMessages(group.id))} />
+        </details>
+      )}
+      {inside && unreachable.length > 0 && (
+        <p className="warning">
+          {unreachable.map(({ username }) => username).join(", ")} won't get your messages, because you haven't added
+          each other as contacts.
+        </p>
+      )}
+      <ol className="log" aria-label="Messages" tabIndex={0}>
+        {messages.map((message, index) => (
+          <Fragment key={`${message.outgoing}${message.id}`}>
+            <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
+            <li className={message.outgoing ? "own" : undefined}>
+              {!message.outgoing && <span className="muted">{message.username}</span>}
+              <p>{message.text}</p>
+              <span className="muted">
+                {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </span>
+              {message.outgoing && (
+                <details className="copies">
+                  <summary className="muted">{delivery(message)}</summary>
+                  <ul>
+                    {message.copies.map(({ username, state }, index) => (
+                      <li key={index}>{username}: {STATES[state] ?? state}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </li>
+          </Fragment>
+        ))}
+        <div ref={end} />
+      </ol>
+      <p className="error" role="alert">{error}</p>
+      {inside && reachable.length === 0 && <p className="muted">Nobody else has joined yet.</p>}
+      {inside && reachable.length > 0 && (
+        <MessageForm
+          send={(text) => api.sendGroupText(group.id, text)}
+          onSent={props.onChange}
+          onError={setError}
+        />
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,41 @@
+fn main() {
+    // Commands not listed here and allowed in capabilities/ cannot be called.
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "load",
+        "create_profile",
+        "rename",
+        "set_reduced_motion",
+        "set_background",
+        "set_relay",
+        "set_shows_typing",
+        "typing",
+        "send_alert",
+        "alerts",
+        "set_lan",
+        "set_bluetooth",
+        "connect_to",
+        "add_contact",
+        "block_contact",
+        "set_verified",
+        "messages",
+        "send_text",
+        "delete_messages",
+        "begin_file",
+        "add_file_part",
+        "finish_file",
+        "drop_file",
+        "answer_file",
+        "save_file",
+        "find_place",
+        "send_place",
+        "create_group",
+        "invite_to_group",
+        "remove_from_group",
+        "answer_group",
+        "group_messages",
+        "send_group_text",
+        "run_console",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("failed to prepare the Tauri build");
+}

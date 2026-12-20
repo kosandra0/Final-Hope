@@ -1,0 +1,6 @@
+<resources>
+    <!-- The interface is dark only, so the window behind it is too. -->
+    <style name="Theme.finalhope" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

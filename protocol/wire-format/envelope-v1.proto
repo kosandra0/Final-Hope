@@ -1,0 +1,24 @@
+// FINAL-HOPE envelope, version 1. Reference copy of the types in
+// crates/finalhope-protocol; keep both in step.
+syntax = "proto3";
+package finalhope.v1;
+
+message Envelope {
+  uint32 hop_limit = 1;  // Not signed. Relays may only lower it.
+  bytes signed = 2;      // An encoded Body. Relays must not re-encode it.
+  bytes signature = 3;   // Ed25519 over "FINAL-HOPE envelope v1\0" + signed.
+}
+
+message Body {
+  uint32 protocol_version = 1;  // 1
+  bytes message_id = 2;         // 16 random bytes
+  bytes conversation_id = 3;    // 16 bytes
+  bytes sender = 4;             // Ed25519 public key
+  bytes recipient = 5;          // Ed25519 public key; empty only for kind 3
+  uint64 created_at_ms = 6;     // Unix time, UTC
+  uint64 expires_at_ms = 7;     // At most 7 days after created_at_ms
+  uint32 kind = 8;              // 1 text, 2 delivery ack, 3 emergency SOS
+  uint32 max_hops = 9;          // 0 to 8
+  uint32 cipher_suite = 10;     // 0 none (kind 3 only), 1 one-to-one v1
+  bytes payload = 11;
+}

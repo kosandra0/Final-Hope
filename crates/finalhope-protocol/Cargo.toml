@@ -1,0 +1,15 @@
+[package]
+name = "finalhope-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+finalhope-identity.workspace = true
+getrandom.workspace = true
+prost.workspace = true
+thiserror.workspace = true

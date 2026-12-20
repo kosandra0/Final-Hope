@@ -1,0 +1,471 @@
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
+import { Avatar } from "./Avatar";
+import { Decoded } from "./Decoded";
+import { Emergency } from "./Emergency";
+import { Field } from "./Field";
+import { Icon } from "./Icon";
+import { Messages } from "./Messages";
+import { ROUTES } from "./routes";
+import { Signal } from "./Signal";
+
+const VIEWS = ["Dashboard", "Messages", "Emergency", "Console", "Settings"] as const;
+type View = (typeof VIEWS)[number];
+
+/** Windows keeps the app working while its window is open, even minimised. */
+const ANDROID = /Android/.test(navigator.userAgent);
+const LAN = { off: "Off", on: "On", failed: "Couldn't start" };
+const BLUETOOTH = {
+  off: "Off",
+  on: "On",
+  unsupported: "Not supported on this device",
+  turned_off: "Turned off in this device's settings",
+  not_allowed: "Needs permission in this device's settings",
+  failed: "Couldn't start",
+};
+
+const KEY_PROBLEMS: Record<Extract<Session, { state: "identity_problem" }>["problem"], string> = {
+  key_missing: "The private key file is missing from this device.",
+  key_unreadable: "This device could not unlock the private key. This can happen after copying data from another account or device.",
+  key_mismatch: "The private key does not match your saved profile.",
+};
+
+export function App() {
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [failure, setFailure] = useState<string>();
+
+  useEffect(() => {
+    const refresh = () => api.load().then(setSnapshot, (code) => setFailure(errorMessage(code)));
+    void refresh();
+    // Many changes can arrive together. One refresh shows them all, and leaves
+    // a slow phone time to handle the messages themselves.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listening = api.onChange(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        void refresh();
+      }, 200);
+    });
+    return () => {
+      clearTimeout(timer);
+      void listening.then((stop) => stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.reducedMotion = String(snapshot?.reduced_motion ?? false);
+  }, [snapshot?.reduced_motion]);
+
+  if (failure) {
+    return (
+      <Notice title="FINAL-HOPE can't open your data">
+        <p role="alert">{failure}</p>
+      </Notice>
+    );
+  }
+  if (!snapshot) return <p className="loading" role="status">Opening…</p>;
+
+  const { session } = snapshot;
+  if (session.state === "identity_problem") {
+    return (
+      <Notice title="Your identity can't be used">
+        <p role="alert">{KEY_PROBLEMS[session.problem]}</p>
+        <p>No new identity was made and nothing was deleted. Restore the original key file, then reopen the app.</p>
+      </Notice>
+    );
+  }
+  if (session.state === "needs_profile") {
+    return (
+      <Notice title="Choose a username">
+        <p>
+          Your identity is created and kept on this device. There is no account, phone number or email. Other people
+          could pick the same name, so a name alone doesn't prove who someone is.
+        </p>
+        <UsernameForm action="Create identity" submit={api.createProfile} onDone={setSnapshot} />
+      </Notice>
+    );
+  }
+  return <Shell snapshot={snapshot} profile={session.profile} onChange={setSnapshot} />;
+}
+
+function Notice({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <main className="notice">
+      <Field />
+      <p className="brand"><Icon name="Dashboard" />FINAL-HOPE</p>
+      <h1>{title}</h1>
+      {children}
+    </main>
+  );
+}
+
+function UsernameForm(props: {
+  action: string;
+  initial?: string;
+  submit: (username: string) => Promise<Snapshot>;
+  onDone: (snapshot: Snapshot) => void;
+}) {
+  const id = useId();
+  const [username, setUsername] = useState(props.initial ?? "");
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setSaved(false);
+    try {
+      const next = await props.submit(username);
+      if (next.session.state === "ready") setUsername(next.session.profile.username);
+      setSaved(true);
+      props.onDone(next);
+    } catch (code) {
+      setError(errorMessage(code));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit}>
+      <label htmlFor={id}>Username</label>
+      <input
+        id={id}
+        value={username}
+        onChange={(event) => {
+          setUsername(event.target.value);
+          setSaved(false);
+        }}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={Boolean(error)}
+        aria-describedby={`${id}-hint ${id}-error`}
+      />
+      <p id={`${id}-hint`} className="muted">
+        3 to 24 letters, digits or underscores. Saved in lowercase.
+      </p>
+      <p id={`${id}-error`} className="error" role="alert">{error}</p>
+      <button type="submit" className="main" disabled={busy}>{props.action}</button>
+      <span role="status" className="saved">{saved ? "Saved" : ""}</span>
+    </form>
+  );
+}
+
+/** The state of the connections in a few words, shown on every screen. */
+function stateText({ lan, bluetooth, nearby }: Snapshot): string {
+  if (nearby.length > 0) return nearby.length === 1 ? "1 device linked" : `${nearby.length} devices linked`;
+  if (lan === "on" || bluetooth === "on") return "Looking for devices";
+  return lan === "off" && bluetooth === "off" ? "Not searching" : "Can't search";
+}
+
+function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
+  const [view, setView] = useState<View>("Dashboard");
+  const [chat, setChat] = useState<string>();
+  const { snapshot, profile } = props;
+  const on = snapshot.lan === "on" || snapshot.bluetooth === "on";
+  const unread = [...snapshot.conversations, ...snapshot.groups].reduce((sum, { unread }) => sum + unread, 0);
+  const openChat = (id: string) => {
+    setView("Messages");
+    setChat(id);
+  };
+  return (
+    <div className="shell">
+      <nav aria-label="Main" style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
+        <p className="brand"><Icon name="Dashboard" />FINAL-HOPE</p>
+        {VIEWS.map((name) => (
+          <button key={name} aria-current={view === name ? "page" : undefined} onClick={() => setView(name)}>
+            <Icon name={name} />
+            <span>{name}</span>
+            {name === "Messages" && unread > 0 && <span className="badge" aria-label={`${unread} unread`}>{unread}</span>}
+          </button>
+        ))}
+        <p className="muted version">v{snapshot.version}</p>
+      </nav>
+      <main data-view={view} key={view}>
+        {snapshot.unread_alerts > 0 && view !== "Emergency" && (
+          <div className="warning incoming" role="alert">
+            <p>Emergency alert from a contact</p>
+            <button onClick={() => setView("Emergency")}>Show alert</button>
+          </div>
+        )}
+        <div className="title">
+          <Decoded text={view} still={snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches} />
+          <p className="state" data-on={on}>{stateText(snapshot)}</p>
+        </div>
+        {view === "Dashboard" && <Dashboard profile={profile} snapshot={snapshot} onChange={props.onChange} openChat={openChat} />}
+        {view === "Messages" && <Messages snapshot={snapshot} chat={chat} setChat={setChat} onChange={props.onChange} />}
+        {view === "Emergency" && <Emergency snapshot={snapshot} onChange={props.onChange} />}
+        {view === "Console" && <Console />}
+        {view === "Settings" && <Settings {...props} />}
+      </main>
+    </div>
+  );
+}
+
+function Dashboard(props: {
+  profile: Profile;
+  snapshot: Snapshot;
+  onChange: (snapshot: Snapshot) => void;
+  openChat: (id: string) => void;
+}) {
+  const { profile, snapshot } = props;
+  const [error, setError] = useState<string>();
+  const [address, setAddress] = useState("");
+  const run = (change: Promise<Snapshot>) => {
+    setError(undefined);
+    return change.then(props.onChange, (code) => setError(errorMessage(code)));
+  };
+  // A connection with a problem is still switched on, and starts when it can.
+  const lan = snapshot.lan !== "off";
+  const bluetooth = snapshot.bluetooth !== "off";
+  return (
+    <div className="dashboard">
+      <section className="me" aria-labelledby="identity">
+        <Signal name={profile.username} on={snapshot.lan === "on" || snapshot.bluetooth === "on"} nearby={snapshot.nearby} />
+        <h2 id="identity">Your identity</h2>
+        <dl>
+          <dt>Username</dt>
+          <dd>{profile.username}</dd>
+          <dt>Short code</dt>
+          <dd className="mono">{profile.short_code}</dd>
+          <dt>Created</dt>
+          <dd>{new Date(profile.created_at_ms).toLocaleString()}</dd>
+        </dl>
+      </section>
+      <section aria-labelledby="connections">
+        <h2 id="connections">Connections</h2>
+        <div className="links">
+          <div className="link" data-state={snapshot.lan}>
+            <Icon name="wifi" />
+            <div>
+              <h3>Local Wi-Fi</h3>
+              <p>{LAN[snapshot.lan]}</p>
+            </div>
+            <button onClick={() => void run(api.setLan(!lan))}>
+              {lan ? "Turn off local Wi-Fi" : "Turn on local Wi-Fi"}
+            </button>
+          </div>
+          <div className="link" data-state={snapshot.bluetooth}>
+            <Icon name="bluetooth" />
+            <div>
+              <h3>Bluetooth</h3>
+              <p>{BLUETOOTH[snapshot.bluetooth]}</p>
+            </div>
+            <button onClick={() => void run(api.setBluetooth(!bluetooth))}>
+              {bluetooth ? "Turn off Bluetooth" : "Turn on Bluetooth"}
+            </button>
+          </div>
+        </div>
+        <p>
+          {lan || bluetooth
+            ? "Devices that connect to this one can see your username and public key."
+            : "Turn on a connection to find people nearby. The internet isn't needed."}
+        </p>
+        <p className="error" role="alert">{error}</p>
+      </section>
+      {(lan || bluetooth) && (
+        <section aria-labelledby="nearby">
+          <h2 id="nearby">Connected now</h2>
+          {snapshot.nearby.length === 0 && (
+            <p className="muted">Nobody yet. Open FINAL-HOPE on another device nearby and turn on the same connection there.</p>
+          )}
+          <ul className="people">
+            {snapshot.nearby.map((person) => {
+              const known = snapshot.conversations.find(({ id }) => id === person.id);
+              return (
+                <li key={person.id}>
+                  <Avatar id={person.id} name={person.username} />
+                  <span>
+                    {person.username} <span className="mono muted">{person.short_code}</span>{" "}
+                    <span className="muted">over {ROUTES[person.route]}</span>
+                  </span>
+                  {known?.relationship === "added" ? (
+                    <button className="main" onClick={() => props.openChat(person.id)}>Message</button>
+                  ) : (
+                    <button className="main" onClick={() => void run(api.addContact(person.id)).then(() => props.openChat(person.id))}>
+                      Add {person.username}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {snapshot.lan === "on" && (
+            <details>
+              <summary>Connect by address</summary>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(api.connectTo(address));
+                }}
+              >
+                <label htmlFor="address">Address and port of the other device</label>
+                <input
+                  id="address"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button type="submit">Connect</button>
+              </form>
+            </details>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+type Line = { kind: "input" | "text" | "rejected"; text: string };
+
+function Console() {
+  const [lines, setLines] = useState<Line[]>([{ kind: "text", text: "Type help to see the commands." }]);
+  const [input, setInput] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Newer WebView2 returns a promise here, which React must not receive.
+    void end.current?.scrollIntoView?.({ block: "nearest" });
+  }, [lines]);
+
+  const add = (...more: Line[]) => setLines((old) => [...old, ...more].slice(-200));
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const command = input.trim();
+    if (!command) return;
+    setInput("");
+    add({ kind: "input", text: command });
+    try {
+      const output = await api.runConsole(command);
+      if (output.kind === "clear") setLines([]);
+      else add(output);
+    } catch (code) {
+      add({ kind: "rejected", text: errorMessage(code) });
+    }
+  }
+
+  return (
+    <section className="console" aria-label="Diagnostic console">
+      <div className="output mono" role="log" tabIndex={0} aria-label="Console output">
+        {lines.map((line, index) => (
+          <pre key={index} className={line.kind}>{line.kind === "input" ? `> ${line.text}` : line.text}</pre>
+        ))}
+        <div ref={end} />
+      </div>
+      <form onSubmit={onSubmit}>
+        <input
+          className="mono"
+          aria-label="Command"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          maxLength={128}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button type="submit">Run</button>
+      </form>
+    </section>
+  );
+}
+
+function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
+  const [error, setError] = useState<string>();
+  return (
+    <div className="settings">
+      <section aria-labelledby="name">
+        <h2 id="name">Change your name</h2>
+        <p>Changing your name keeps the same identity and short code.</p>
+        <UsernameForm
+          action="Save name"
+          initial={props.profile.username}
+          submit={api.rename}
+          onDone={props.onChange}
+        />
+      </section>
+      <section aria-labelledby="display">
+        <h2 id="display">Display</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.reduced_motion}
+            onChange={(event) => {
+              setError(undefined);
+              api
+                .setReducedMotion(event.target.checked)
+                .then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Reduce motion
+        </label>
+        <p className="error" role="alert">{error}</p>
+      </section>
+      <section aria-labelledby="relay">
+        <h2 id="relay">Carry messages</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.relay}
+            onChange={(event) => {
+              setError(undefined);
+              api
+                .setRelay(event.target.checked)
+                .then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Carry messages between my contacts
+        </label>
+        <p className="muted">
+          When two of your contacts can't reach each other, this device passes their messages on. Your contacts who
+          turn this on do the same for you. Whoever carries a message can't read it, but can see who it is from and
+          who it is for. Turning this off deletes the messages you are carrying.
+        </p>
+        {props.snapshot.relay && <p>Messages waiting here for others: {props.snapshot.carried}</p>}
+      </section>
+      <section aria-labelledby="typing">
+        <h2 id="typing">Typing</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.shows_typing}
+            onChange={(event) => {
+              setError(undefined);
+              api
+                .setShowsTyping(event.target.checked)
+                .then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Show contacts when I'm typing
+        </label>
+        <p className="muted">
+          Only the contact you are writing to sees it, and only while your devices are connected to each other. What you
+          type is not sent before you press Send.
+        </p>
+      </section>
+      {ANDROID && (
+        <section aria-labelledby="background">
+          <h2 id="background">Background use</h2>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.snapshot.background}
+              onChange={(event) => {
+                setError(undefined);
+                api
+                  .setBackground(event.target.checked)
+                  .then(props.onChange, (code) => setError(errorMessage(code)));
+              }}
+            />
+            Stay connected while the app is closed
+          </label>
+          <p className="muted">
+            Shows a permanent notification and uses more battery. Your phone may still pause the app to save power.
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}

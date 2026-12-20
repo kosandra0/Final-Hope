@@ -1,0 +1,17 @@
+[package]
+name = "finalhope-identity"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true

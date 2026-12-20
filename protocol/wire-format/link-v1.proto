@@ -1,0 +1,129 @@
+// FINAL-HOPE link packets, version 1. Sent inside a Noise XX channel
+// (crates/finalhope-channel). Reference copy of crates/finalhope-protocol/src/packet.rs.
+syntax = "proto3";
+package finalhope.v1;
+
+message Packet {
+  oneof kind {
+    Hello hello = 1;      // First packet in each direction
+    bytes envelope = 2;   // An encoded Envelope (envelope-v1.proto)
+    bytes accepted = 3;   // Message ID stored or handled by the next device
+    Rejected rejected = 4;
+    Ping ping = 5;
+    FileWant file_want = 6;
+    FilePiece file_piece = 7;
+    bytes file_gone = 8;  // File ID: it is no longer offered
+    bool typing = 9;      // Writing a message now. Repeated every 4 s, forgotten after 7 s
+  }
+}
+
+message Hello {
+  string username = 1;
+  bytes bundle = 2;       // An encoded Bundle
+  bool carries = 3;       // Carries envelopes for its contacts
+}
+
+message Bundle {
+  bytes identity_key = 1; // Curve25519
+  bytes session_key = 2;  // Curve25519
+  bytes signature = 3;    // Ed25519 over "FINAL-HOPE prekeys v1\0" + both keys
+}
+
+message Rejected {
+  bytes message_id = 1;
+  uint32 reason = 2;      // 1 undecryptable, 2 refused, 3 busy
+}
+
+message Ping {}
+
+// Files. The receiver asks, at most 16 pieces at a time. `file` is the ID of the
+// message that offered it. A piece holds 32 KiB of the file, the last one less:
+// 24-byte nonce + XChaCha20-Poly1305 with the file's key. The associated data is
+// "file" + file ID + index (8 bytes, big-endian).
+message FileWant {
+  bytes file = 1;
+  uint64 first = 2;
+  uint32 count = 3;
+}
+
+message FilePiece {
+  bytes file = 1;
+  uint64 index = 2;
+  bytes data = 3;
+  uint32 offset = 4;  // `data` can be a part of the encrypted piece, in order
+}
+
+// The plaintext inside an envelope with cipher suite 1. The envelope payload is
+// one byte (0 Olm pre-key message, 1 Olm message) followed by the Olm bytes.
+message Content {
+  oneof kind {
+    string text = 1;
+    bytes delivered = 2;  // ID of the message that was delivered
+    Alert alert = 3;
+    Group group = 4;
+    GroupAnswer group_answer = 5;
+    GroupText group_text = 6;
+    Place place = 7;
+    File file = 8;
+    FileNote file_note = 9;
+  }
+}
+
+// Offers a file. Nothing more is sent until the receiver asks.
+message File {
+  string name = 1;        // Only a claim
+  uint64 size = 2;        // 1 byte to 100 MiB
+  bytes hash = 3;         // SHA-256 of the whole file
+  bytes key = 4;          // 32 random bytes, for this file only
+}
+
+message FileNote {
+  bytes file = 1;
+  uint32 note = 2;        // 1 received and checked, 2 declined (both from the
+                          // receiver), 3 cancelled (from the sender)
+}
+
+// Where the sender says they were, once. WGS 84, in ten-millionths of a degree.
+message Place {
+  sint32 latitude_e7 = 1;
+  sint32 longitude_e7 = 2;
+  uint32 accuracy_m = 3;  // Radius; 0 if it was typed in
+  uint64 taken_at_ms = 4;
+}
+
+// From the owner of a group to each person in it. Groups have no shared key:
+// every message goes to every member separately, with cipher suite 1.
+message Group {
+  bytes group = 1;        // 16 random bytes
+  uint64 epoch = 2;       // Grows with every change; older ones are ignored
+  string name = 3;
+  repeated Member members = 4; // Empty: closed, or the receiver was removed
+}
+
+message Member {
+  bytes key = 1;          // Ed25519 public key
+  string username = 2;
+  bool joined = 3;        // false: invited
+  uint64 since = 4;       // Epoch of the invitation
+}
+
+// To the owner. `since` names the invitation that is answered.
+message GroupAnswer {
+  bytes group = 1;
+  uint64 since = 2;
+  bool joined = 3;        // false: declined or left
+}
+
+message GroupText {
+  bytes group = 1;
+  bytes message = 2;      // The same in every copy
+  uint64 epoch = 3;       // The newest state the sender knows
+  string text = 4;
+}
+
+// An emergency alert. From the outside it looks like any other message, so a
+// device that carries it can't tell.
+message Alert {
+  uint32 alert = 1;       // 1 help, 2 medical, 3 safe, 4 supplies, 5 danger
+  string text = 2;        // May be empty
+}

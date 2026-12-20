@@ -1,0 +1,381 @@
+//! The app shell. Windows and Android share everything here except how the
+//! identity key is sealed and how Bluetooth is reached.
+
+#[cfg_attr(windows, path = "protector_windows.rs")]
+#[cfg_attr(target_os = "android", path = "protector_android.rs")]
+mod protector;
+
+#[cfg_attr(not(target_os = "android"), path = "saver_desktop.rs")]
+#[cfg_attr(target_os = "android", path = "saver_android.rs")]
+mod saver;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod background_android;
+#[cfg(target_os = "android")]
+mod bluetooth_android;
+#[cfg(target_os = "android")]
+mod location_android;
+
+use std::{path::PathBuf, sync::Arc};
+
+use base64::{Engine, prelude::BASE64_STANDARD};
+use finalhope_core::{
+    AlertNote, CoreError, GroupMessage, Message, News, Node, SharedPlace, Snapshot, console::Output,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Stable error code shown to the interface. Never holds paths or private data.
+type Code = &'static str;
+
+struct AppState(Result<Node, Code>);
+
+impl AppState {
+    fn with<T>(&self, work: impl FnOnce(&Node) -> Result<T, CoreError>) -> Result<T, Code> {
+        let node = self.0.as_ref().map_err(|code| *code)?;
+        work(node).map_err(|error| error.code())
+    }
+
+    /// Makes a change and returns what the interface should now show.
+    fn change(&self, work: impl FnOnce(&Node) -> Result<(), CoreError>) -> Result<Snapshot, Code> {
+        self.with(|node| {
+            work(node)?;
+            let snapshot = node.snapshot()?;
+            #[cfg(target_os = "android")]
+            background_android::follow(&snapshot);
+            Ok(snapshot)
+        })
+    }
+}
+
+/// Flashes the taskbar button, and for an alert the window too.
+#[cfg(windows)]
+fn draw_attention(app: &AppHandle, news: News) {
+    use tauri::UserAttentionType::{Critical, Informational};
+    let urgency = match news {
+        News::Message => Informational,
+        News::Alert => Critical,
+    };
+    if let Some(window) = app.get_webview_window("main")
+        && !window.is_focused().unwrap_or(true)
+    {
+        let _ = window.request_user_attention(Some(urgency));
+    }
+}
+
+#[tauri::command(async)]
+fn load(state: State<'_, AppState>) -> Result<Snapshot, Code> {
+    state.change(|_| Ok(()))
+}
+
+#[tauri::command(async)]
+fn create_profile(state: State<'_, AppState>, username: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.create_profile(&username))
+}
+
+#[tauri::command(async)]
+fn rename(state: State<'_, AppState>, username: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.rename(&username))
+}
+
+#[tauri::command(async)]
+fn set_reduced_motion(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_reduced_motion(enabled))
+}
+
+#[tauri::command(async)]
+fn set_background(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_background(enabled))
+}
+
+#[tauri::command(async)]
+fn set_shows_typing(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_shows_typing(enabled))
+}
+
+#[tauri::command(async)]
+fn typing(state: State<'_, AppState>, id: String, now: bool) -> Result<(), Code> {
+    state.with(|node| node.typing(&id, now))
+}
+
+#[tauri::command(async)]
+fn set_relay(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_relay(enabled))
+}
+
+#[tauri::command(async)]
+fn set_lan(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_lan(enabled))
+}
+
+#[tauri::command(async)]
+fn set_bluetooth(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_bluetooth(enabled))
+}
+
+#[tauri::command(async)]
+fn connect_to(state: State<'_, AppState>, address: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.connect_to(&address))
+}
+
+#[tauri::command(async)]
+fn add_contact(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.add_contact(&id))
+}
+
+#[tauri::command(async)]
+fn block_contact(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.block_contact(&id))
+}
+
+#[tauri::command(async)]
+fn set_verified(state: State<'_, AppState>, id: String, verified: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_verified(&id, verified))
+}
+
+#[tauri::command(async)]
+fn messages(state: State<'_, AppState>, id: String) -> Result<Vec<Message>, Code> {
+    state.with(|node| node.messages(&id))
+}
+
+#[tauri::command(async)]
+fn send_text(state: State<'_, AppState>, id: String, text: String) -> Result<(), Code> {
+    state.with(|node| node.send_text(&id, &text))
+}
+
+#[tauri::command(async)]
+fn delete_messages(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.delete_messages(&id))
+}
+
+/// The page reads the file that the person chose and hands it over in parts.
+/// It never learns or chooses a path.
+#[tauri::command(async)]
+fn begin_file(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    size: u64,
+) -> Result<u64, Code> {
+    state.with(|node| node.begin_file(&id, &name, size))
+}
+
+#[tauri::command(async)]
+fn add_file_part(state: State<'_, AppState>, token: u64, part: String) -> Result<(), Code> {
+    let part = BASE64_STANDARD.decode(part).map_err(|_| "file_changed")?;
+    state.with(|node| node.add_file_part(token, &part))
+}
+
+#[tauri::command(async)]
+fn finish_file(state: State<'_, AppState>, token: u64) -> Result<(), Code> {
+    state.with(|node| node.finish_file(token))
+}
+
+#[tauri::command(async)]
+fn drop_file(state: State<'_, AppState>, token: u64) -> Result<(), Code> {
+    state.with(|node| {
+        node.drop_file(token);
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn answer_file(
+    state: State<'_, AppState>,
+    id: String,
+    message: String,
+    outgoing: bool,
+    answer: String,
+) -> Result<Snapshot, Code> {
+    state.change(|node| node.answer_file(&id, &message, outgoing, &answer))
+}
+
+/// Saves a received file in Downloads. Returns its name there. It is never
+/// opened, and never replaces another file.
+#[tauri::command(async)]
+fn save_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    message: String,
+) -> Result<String, Code> {
+    state.with(|node| saver::save(&app, node, &id, &message))
+}
+
+/// Finds this device's position. It is shown to the person and sent to nobody.
+#[tauri::command(async)]
+fn find_place() -> Result<SharedPlace, Code> {
+    #[cfg(target_os = "android")]
+    return location_android::find();
+    // Windows would ask a service on the internet, so there people type it in.
+    #[cfg(not(target_os = "android"))]
+    Err("place_unavailable")
+}
+
+#[tauri::command(async)]
+fn send_place(state: State<'_, AppState>, id: String, place: SharedPlace) -> Result<(), Code> {
+    state.with(|node| node.send_place(&id, &place))
+}
+
+#[tauri::command(async)]
+fn send_alert(state: State<'_, AppState>, alert: String, text: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.send_alert(&alert, &text))
+}
+
+#[tauri::command(async)]
+fn alerts(state: State<'_, AppState>) -> Result<Vec<AlertNote>, Code> {
+    state.with(Node::alerts)
+}
+
+#[tauri::command(async)]
+fn create_group(
+    state: State<'_, AppState>,
+    name: String,
+    people: Vec<String>,
+) -> Result<String, Code> {
+    state.with(|node| node.create_group(&name, &people))
+}
+
+#[tauri::command(async)]
+fn invite_to_group(
+    state: State<'_, AppState>,
+    group: String,
+    id: String,
+) -> Result<Snapshot, Code> {
+    state.change(|node| node.invite_to_group(&group, &id))
+}
+
+#[tauri::command(async)]
+fn remove_from_group(
+    state: State<'_, AppState>,
+    group: String,
+    id: String,
+) -> Result<Snapshot, Code> {
+    state.change(|node| node.remove_from_group(&group, &id))
+}
+
+#[tauri::command(async)]
+fn answer_group(state: State<'_, AppState>, group: String, join: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.answer_group(&group, join))
+}
+
+#[tauri::command(async)]
+fn group_messages(state: State<'_, AppState>, group: String) -> Result<Vec<GroupMessage>, Code> {
+    state.with(|node| node.group_messages(&group))
+}
+
+#[tauri::command(async)]
+fn send_group_text(state: State<'_, AppState>, group: String, text: String) -> Result<(), Code> {
+    state.with(|node| node.send_group_text(&group, &text))
+}
+
+#[tauri::command(async)]
+fn run_console(state: State<'_, AppState>, input: String) -> Result<Output, Code> {
+    state.with(|node| Ok(node.console(&input)))
+}
+
+fn data_folder(app: &tauri::App) -> Result<PathBuf, Code> {
+    // Lets tests use a separate profile. Not present in release builds.
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("FINALHOPE_TEST_DATA") {
+        return Ok(path.into());
+    }
+    app.path()
+        .app_local_data_dir()
+        .map(|path| path.join("data"))
+        .map_err(|_| "storage_unavailable")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let handle: AppHandle = app.handle().clone();
+            // Windows blocks incoming connections by default, so there the app
+            // only connects outwards instead of asking about the firewall.
+            let listen = cfg!(target_os = "android");
+            let node = data_folder(app).and_then(|folder| {
+                Node::open(&folder, Box::new(protector::Protector), listen, move || {
+                    let _ = handle.emit("changed", ());
+                })
+                .map_err(|error| error.code())
+            });
+            if let Ok(node) = &node {
+                #[cfg(windows)]
+                {
+                    let handle = app.handle().clone();
+                    node.notify_with(move |news| draw_attention(&handle, news));
+                }
+                #[cfg(target_os = "android")]
+                node.notify_with(|news| background_android::arrived(news == News::Alert));
+                #[cfg(windows)]
+                node.use_bluetooth(Arc::new(finalhope_ble::WindowsCentral));
+                #[cfg(target_os = "android")]
+                node.use_bluetooth(Arc::new(bluetooth_android::Peripheral));
+            }
+            app.manage(AppState(node));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load,
+            create_profile,
+            rename,
+            set_reduced_motion,
+            set_background,
+            set_relay,
+            set_shows_typing,
+            typing,
+            send_alert,
+            alerts,
+            set_lan,
+            set_bluetooth,
+            connect_to,
+            add_contact,
+            block_contact,
+            set_verified,
+            messages,
+            send_text,
+            delete_messages,
+            begin_file,
+            add_file_part,
+            finish_file,
+            drop_file,
+            answer_file,
+            save_file,
+            find_place,
+            send_place,
+            create_group,
+            invite_to_group,
+            remove_from_group,
+            answer_group,
+            group_messages,
+            send_group_text,
+            run_console
+        ])
+        .build(tauri::generate_context!())
+        .expect("the FINAL-HOPE window could not be started")
+        .run(|app, event| {
+            #[cfg(target_os = "android")]
+            follow_activity(app, &event);
+            let _ = (app, event);
+        });
+}
+
+/// With background use on, the app outlives its screen: swiping it away must
+/// not stop the messages, and opening it again needs a new page.
+#[cfg(target_os = "android")]
+fn follow_activity(app: &AppHandle, event: &tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::ExitRequested { api, .. } if background_android::is_running() => {
+            api.prevent_exit();
+        }
+        tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+            if let Some(config) = app.config().app.windows.first() {
+                let _ = tauri::WebviewWindowBuilder::from_config(app, config)
+                    .and_then(|window| window.activity_id(*activity_id).build());
+            }
+        }
+        _ => {}
+    }
+}

@@ -1,0 +1,193 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type Profile = { username: string; short_code: string; created_at_ms: number };
+
+export type Session =
+  | { state: "needs_profile" }
+  | { state: "ready"; profile: Profile }
+  | { state: "identity_problem"; problem: "key_missing" | "key_unreadable" | "key_mismatch" };
+
+export type Nearby = { id: string; username: string; short_code: string; route: "bluetooth" | "lan"; typing: boolean };
+
+export type Conversation = {
+  id: string;
+  username: string;
+  short_code: string;
+  relationship: "added" | "request" | "blocked";
+  verified: boolean;
+  safety_number: string;
+  name_conflict: boolean;
+  unread: number;
+  last_text: string | null;
+  last_alert: AlertKind | null;
+  last_place: boolean;
+  /** The last message is a file, and `last_text` is its name. */
+  last_file: boolean;
+  last_at_ms: number | null;
+};
+
+export type Message = { id: string; outgoing: boolean; text: string; created_at_ms: number; state: string; alert: AlertKind | null; place: Place | null; file: FileInfo | null };
+
+/** A file that a message offers. The text of that message is its name. */
+export type FileInfo = {
+  size: number;
+  state: string;
+  done: number;
+  warning: "program" | "mismatch" | null;
+  needs_wifi: boolean;
+};
+
+/** Where someone says they were at one moment. `accuracy_m` is null if it was typed in. */
+export type Place = { latitude: number; longitude: number; accuracy_m: number | null; taken_at_ms: number };
+
+export type AlertKind = "help" | "medical" | "safe" | "supplies" | "danger";
+
+/** One alert to, or from, one contact. */
+export type AlertNote = {
+  contact: string;
+  username: string;
+  verified: boolean;
+  outgoing: boolean;
+  alert: AlertKind;
+  text: string;
+  sent_at_ms: number;
+  received_at_ms: number;
+  state: string;
+};
+
+export type GroupMember = {
+  id: string;
+  username: string;
+  joined: boolean;
+  owner: boolean;
+  ourselves: boolean;
+  contact: boolean;
+};
+
+export type Group = {
+  id: string;
+  name: string;
+  status: "invited" | "joining" | "member" | "left" | "removed";
+  owned: boolean;
+  owner: string;
+  members: GroupMember[];
+  unread: number;
+  last_text: string | null;
+  last_at_ms: number;
+};
+
+/** `copies` has one entry for each person a sent message went to. */
+export type GroupMessage = {
+  id: string;
+  outgoing: boolean;
+  username: string;
+  text: string;
+  created_at_ms: number;
+  copies: { username: string; state: string }[];
+};
+
+export type Snapshot = {
+  version: string;
+  session: Session;
+  reduced_motion: boolean;
+  background: boolean;
+  /** Carry messages for contacts, and let contacts carry ours. */
+  relay: boolean;
+  /** Let contacts see when we are writing to them. */
+  shows_typing: boolean;
+  carried: number;
+  unread_alerts: number;
+  lan: "off" | "on" | "failed";
+  bluetooth: "off" | "on" | "unsupported" | "turned_off" | "not_allowed" | "failed";
+  nearby: Nearby[];
+  conversations: Conversation[];
+  groups: Group[];
+};
+
+export type ConsoleOutput = { kind: "text" | "rejected"; text: string } | { kind: "clear" };
+
+export const api = {
+  load: () => invoke<Snapshot>("load"),
+  createProfile: (username: string) => invoke<Snapshot>("create_profile", { username }),
+  rename: (username: string) => invoke<Snapshot>("rename", { username }),
+  setReducedMotion: (enabled: boolean) => invoke<Snapshot>("set_reduced_motion", { enabled }),
+  setBackground: (enabled: boolean) => invoke<Snapshot>("set_background", { enabled }),
+  setShowsTyping: (enabled: boolean) => invoke<Snapshot>("set_shows_typing", { enabled }),
+  typing: (id: string, now: boolean) => invoke<void>("typing", { id, now }),
+  setRelay: (enabled: boolean) => invoke<Snapshot>("set_relay", { enabled }),
+  setLan: (enabled: boolean) => invoke<Snapshot>("set_lan", { enabled }),
+  setBluetooth: (enabled: boolean) => invoke<Snapshot>("set_bluetooth", { enabled }),
+  connectTo: (address: string) => invoke<Snapshot>("connect_to", { address }),
+  addContact: (id: string) => invoke<Snapshot>("add_contact", { id }),
+  blockContact: (id: string) => invoke<Snapshot>("block_contact", { id }),
+  setVerified: (id: string, verified: boolean) => invoke<Snapshot>("set_verified", { id, verified }),
+  messages: (id: string) => invoke<Message[]>("messages", { id }),
+  sendText: (id: string, text: string) => invoke<void>("send_text", { id, text }),
+  deleteMessages: (id: string) => invoke<Snapshot>("delete_messages", { id }),
+  beginFile: (id: string, name: string, size: number) => invoke<number>("begin_file", { id, name, size }),
+  addFilePart: (token: number, part: string) => invoke<void>("add_file_part", { token, part }),
+  finishFile: (token: number) => invoke<void>("finish_file", { token }),
+  dropFile: (token: number) => invoke<void>("drop_file", { token }),
+  answerFile: (id: string, message: string, outgoing: boolean, answer: "accept" | "pause" | "stop") =>
+    invoke<Snapshot>("answer_file", { id, message, outgoing, answer }),
+  saveFile: (id: string, message: string) => invoke<string>("save_file", { id, message }),
+  findPlace: () => invoke<Place>("find_place"),
+  sendPlace: (id: string, place: Place) => invoke<void>("send_place", { id, place }),
+  sendAlert: (alert: AlertKind, text: string) => invoke<Snapshot>("send_alert", { alert, text }),
+  alerts: () => invoke<AlertNote[]>("alerts"),
+  createGroup: (name: string, people: string[]) => invoke<string>("create_group", { name, people }),
+  inviteToGroup: (group: string, id: string) => invoke<Snapshot>("invite_to_group", { group, id }),
+  removeFromGroup: (group: string, id: string) => invoke<Snapshot>("remove_from_group", { group, id }),
+  answerGroup: (group: string, join: boolean) => invoke<Snapshot>("answer_group", { group, join }),
+  groupMessages: (group: string) => invoke<GroupMessage[]>("group_messages", { group }),
+  sendGroupText: (group: string, text: string) => invoke<void>("send_group_text", { group, text }),
+  onChange: (callback: () => void) => listen("changed", callback),
+  runConsole: (input: string) => invoke<ConsoleOutput>("run_console", { input }),
+};
+
+const MESSAGES: Record<string, string> = {
+  username_empty: "Enter a username.",
+  username_too_short: "Use at least 3 characters.",
+  username_too_long: "Use 24 characters or fewer.",
+  username_invalid_character: "Use only English letters, digits and underscores.",
+  username_must_start_with_letter: "Start with a letter.",
+  username_bad_separator: "Don't repeat underscores or end with one.",
+  username_reserved: "That name is reserved. Choose another one.",
+  secure_random_unavailable: "This device could not provide secure random data. Restart it and try again.",
+  identity_unavailable: "Your identity key could not be saved or opened. Nothing was replaced.",
+  storage_newer: "This data was made by a newer version of FINAL-HOPE. Install that version to open it.",
+  storage_damaged: "The local database is damaged. It has been left as it is.",
+  storage_unavailable: "The local database could not be opened. Check free disk space and folder access.",
+  encryption_failed: "The message could not be encrypted or opened.",
+  text_empty: "Write a message first.",
+  text_too_long: "That message is too long. The limit is 4,000 characters.",
+  alert_no_contacts: "You have no contacts yet, so nobody would get this alert.",
+  alert_too_soon: "You sent an alert a moment ago. Wait 30 seconds before the next one.",
+  place_invalid: "That isn't a place. Latitude goes from -90 to 90 and longitude from -180 to 180.",
+  place_denied: "The app may not use your location. You can allow it in the phone's settings, or type the coordinates.",
+  place_off: "Location is turned off in the phone's settings. Turn it on there, or type the coordinates.",
+  place_not_found: "No GPS position was found. It works best outdoors. You can also type the coordinates.",
+  place_unavailable: "This device can't find its own position. Type the coordinates.",
+  file_empty: "That file is empty.",
+  file_too_large: "That file is too large. The limit is 100 MB.",
+  file_changed: "The file changed while it was being read. Choose it again.",
+  file_unavailable: "That file can't be used now.",
+  files_full: "Files already use 1 GB in FINAL-HOPE. Delete messages with files you no longer need.",
+  no_space: "There isn't enough free space on this device.",
+  group_unknown: "That group isn't on this device.",
+  group_name_invalid: "Give the group a name of 1 to 40 ordinary characters.",
+  group_full: "There is no room for more. A group can have 32 people.",
+  group_empty: "Nobody else has joined this group yet.",
+  not_allowed: "You can't do that in this group now.",
+  contact_unknown: "That person isn't in your contacts.",
+  contact_blocked: "You have blocked this person.",
+  lan_unavailable: "Turn on local Wi-Fi first.",
+  address_invalid: "Enter a local address with a port, such as 192.168.1.6:40000.",
+  address_no_answer: "Nothing answered at that address.",
+  profile_exists: "This device already has a profile.",
+};
+
+export function errorMessage(code: unknown): string {
+  return (typeof code === "string" && MESSAGES[code]) || "Something went wrong. Nothing was changed.";
+}

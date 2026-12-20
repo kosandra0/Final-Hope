@@ -1,0 +1,24 @@
+# Private planning and record documents: never publish
+/MASTER_DEVELOPMENT.md
+/FINAL-HOPE_IMPLEMENTATION.md
+/docs/
+/protocol/gatt-profile/ble-v1.md
+
+# Build output
+target/
+node_modules/
+dist/
+*.tsbuildinfo
+apps/desktop/src-tauri/gen/schemas/
+
+# Secrets and signing
+.env*
+*.jks
+*.keystore
+*.pfx
+*.key
+
+# Tools and reports
+.playwright-mcp/
+.kotlin/
+/website/download/

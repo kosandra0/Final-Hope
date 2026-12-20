@@ -1,0 +1,352 @@
+package app.finalhope.messenger
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattServer
+import android.bluetooth.BluetoothGattServerCallback
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelUuid
+import java.util.UUID
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+
+/**
+ * The phone's side of a Bluetooth LE link: it is visible to nearby devices and
+ * holds the GATT service they connect to. Only carries bytes. The rules are in
+ * crates/finalhope-ble; Rust calls this from bluetooth_android.rs.
+ */
+@SuppressLint("MissingPermission") // start() checks it, and later failures are caught.
+object Bluetooth {
+  // The same numbers as `Problem` in bluetooth_android.rs.
+  private const val WORKING = 0
+  private const val UNSUPPORTED = 1
+  private const val TURNED_OFF = 2
+  private const val NOT_ALLOWED = 3
+  private const val FAILED = 4
+
+  private const val PROFILE_VERSION: Byte = 1
+  private const val SMALLEST_MTU = 23
+  private const val LARGEST_VALUE = 512
+  private const val MAX_LINKS = 4
+  private const val CONFIRM_SECONDS = 15L
+
+  private val SERVICE = uuid(1)
+  private val INFO = uuid(2)
+  private val TO_SERVICE = uuid(3)
+  private val FROM_SERVICE = uuid(4)
+  /** The standard switch for notifications and indications. */
+  private val SWITCH = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+  private fun uuid(number: Int) = UUID.fromString("4648000$number-7a6f-4c1e-9d52-1b8e60f3a2c7")
+
+  private class Link(val id: Int, val device: BluetoothDevice) {
+    val confirmed = Semaphore(0)
+    @Volatile var open = true
+  }
+
+  private var asked = false
+  private var context: Context? = null
+  private var server: BluetoothGattServer? = null
+  private var outgoing: BluetoothGattCharacteristic? = null
+  private var nextId = 1
+  private val links = HashMap<String, Link>()
+  private val sizes = HashMap<String, Int>()
+  @Volatile private var failed = false
+
+  @JvmStatic private external fun opened(id: Int)
+  @JvmStatic private external fun received(id: Int, bytes: ByteArray): Boolean
+  @JvmStatic private external fun ended(id: Int)
+
+  @JvmStatic
+  @Synchronized
+  fun start(context: Context, instance: ByteArray): Int {
+    stop()
+    this.context = context
+    failed = false
+    val problem = problem()
+    if (problem != WORKING) {
+      if (problem == NOT_ALLOWED) ask()
+      return problem
+    }
+    return try {
+      val opened = manager(context)?.openGattServer(context, Callbacks(instance)) ?: return FAILED
+      server = opened
+      if (opened.addService(service())) WORKING else FAILED
+    } catch (_: SecurityException) {
+      NOT_ALLOWED
+    }
+  }
+
+  @JvmStatic
+  @Synchronized
+  fun stop() {
+    val old = server ?: return
+    links.values.toList().forEach { end(it) }
+    sizes.clear()
+    try {
+      manager(context)?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(Advertising)
+      old.close()
+    } catch (_: RuntimeException) {
+      // Bluetooth was turned off, or the permission was taken away.
+    }
+    server = null
+  }
+
+  @JvmStatic
+  fun problem(): Int {
+    val context = context ?: return FAILED
+    val adapter = manager(context)?.adapter
+    return when {
+      adapter == null ||
+        !context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) -> UNSUPPORTED
+      !permissions().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } ->
+        NOT_ALLOWED
+      !adapter.isEnabled -> TURNED_OFF
+      !adapter.isMultipleAdvertisementSupported -> UNSUPPORTED
+      failed -> FAILED
+      else -> WORKING
+    }
+  }
+
+  /** The most bytes one `send` can carry to this device. */
+  @JvmStatic
+  @Synchronized
+  fun chunkSize(id: Int): Int {
+    val link = find(id) ?: return SMALLEST_MTU - 3
+    return minOf((sizes[link.device.address] ?: SMALLEST_MTU) - 3, LARGEST_VALUE)
+  }
+
+  /** Sends one value and waits until the other device confirms it. */
+  @JvmStatic
+  fun send(id: Int, bytes: ByteArray): Boolean {
+    val link = synchronized(this) { find(id) } ?: return false
+    link.confirmed.drainPermits()
+    if (!link.open || !indicate(link, bytes)) return false
+    return link.confirmed.tryAcquire(CONFIRM_SECONDS, TimeUnit.SECONDS) && link.open
+  }
+
+  @JvmStatic
+  @Synchronized
+  fun close(id: Int) {
+    val link = find(id) ?: return
+    // Android may keep the radio link for other uses, so say that this one ended.
+    indicate(link, ByteArray(0))
+    end(link)
+    try {
+      server?.cancelConnection(link.device)
+    } catch (_: SecurityException) {
+      // Without the permission there is no connection either.
+    }
+  }
+
+  private fun find(id: Int) = links.values.find { it.id == id }
+
+  private fun end(link: Link) {
+    if (links[link.device.address] === link) links.remove(link.device.address)
+    link.open = false
+    link.confirmed.release()
+    ended(link.id)
+  }
+
+  @Synchronized
+  @Suppress("DEPRECATION") // The newer call exists only from Android 13.
+  private fun indicate(link: Link, bytes: ByteArray): Boolean {
+    val server = server ?: return false
+    val outgoing = outgoing ?: return false
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        server.notifyCharacteristicChanged(link.device, outgoing, true, bytes) ==
+          BluetoothStatusCodes.SUCCESS
+      } else {
+        outgoing.value = bytes
+        server.notifyCharacteristicChanged(link.device, outgoing, true)
+      }
+    } catch (_: RuntimeException) {
+      false
+    }
+  }
+
+  private fun manager(context: Context?) =
+    context?.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
+
+  /** Older versions of Android grant what is needed at install time. */
+  private fun permissions() =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+      emptyArray()
+    }
+
+  private fun ask() {
+    val activity = Background.activity.get()
+    if (asked || activity == null) return
+    asked = true
+    activity.runOnUiThread { activity.requestPermissions(permissions(), 1) }
+  }
+
+  private fun service(): BluetoothGattService {
+    fun characteristic(id: UUID, properties: Int, permissions: Int) =
+      BluetoothGattCharacteristic(id, properties, permissions)
+    val toService =
+      characteristic(
+        TO_SERVICE,
+        BluetoothGattCharacteristic.PROPERTY_WRITE,
+        BluetoothGattCharacteristic.PERMISSION_WRITE,
+      )
+    val info =
+      characteristic(
+        INFO,
+        BluetoothGattCharacteristic.PROPERTY_READ,
+        BluetoothGattCharacteristic.PERMISSION_READ,
+      )
+    val fromService =
+      characteristic(FROM_SERVICE, BluetoothGattCharacteristic.PROPERTY_INDICATE, 0).apply {
+        addDescriptor(
+          BluetoothGattDescriptor(
+            SWITCH,
+            BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE,
+          )
+        )
+      }
+    outgoing = fromService
+    return BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+      addCharacteristic(info)
+      addCharacteristic(toService)
+      addCharacteristic(fromService)
+    }
+  }
+
+  private object Advertising : AdvertiseCallback() {
+    override fun onStartFailure(errorCode: Int) {
+      failed = true
+    }
+  }
+
+  private fun advertise(instance: ByteArray) {
+    val settings =
+      AdvertiseSettings.Builder()
+        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+        .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+        .setConnectable(true)
+        .build()
+    // The device name is left out on purpose: it often holds a person's name.
+    val data = AdvertiseData.Builder().addServiceData(ParcelUuid(SERVICE), instance).build()
+    try {
+      val advertiser = manager(context)?.adapter?.bluetoothLeAdvertiser
+      if (advertiser == null) failed = true
+      else advertiser.startAdvertising(settings, data, Advertising)
+    } catch (_: RuntimeException) {
+      failed = true
+    }
+  }
+
+  private class Callbacks(private val instance: ByteArray) : BluetoothGattServerCallback() {
+    override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+      if (status == BluetoothGatt.GATT_SUCCESS) advertise(instance) else failed = true
+    }
+
+    // Android also reports devices that are connected for other reasons, so a
+    // link starts only when the other side turns on indications.
+    override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+      if (newState != BluetoothProfile.STATE_DISCONNECTED) return
+      synchronized(Bluetooth) {
+        sizes.remove(device.address)
+        links[device.address]?.let { end(it) }
+      }
+    }
+
+    override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+      synchronized(Bluetooth) { sizes[device.address] = mtu }
+    }
+
+    override fun onCharacteristicReadRequest(
+      device: BluetoothDevice,
+      requestId: Int,
+      offset: Int,
+      characteristic: BluetoothGattCharacteristic,
+    ) {
+      val known = characteristic.uuid == INFO && offset == 0
+      answer(device, requestId, known, if (known) byteArrayOf(PROFILE_VERSION) else null)
+    }
+
+    override fun onDescriptorReadRequest(
+      device: BluetoothDevice,
+      requestId: Int,
+      offset: Int,
+      descriptor: BluetoothGattDescriptor,
+    ) {
+      val on = synchronized(Bluetooth) { links.containsKey(device.address) }
+      val value =
+        if (on) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+      answer(device, requestId, offset == 0, value)
+    }
+
+    override fun onDescriptorWriteRequest(
+      device: BluetoothDevice,
+      requestId: Int,
+      descriptor: BluetoothGattDescriptor,
+      preparedWrite: Boolean,
+      responseNeeded: Boolean,
+      offset: Int,
+      value: ByteArray,
+    ) {
+      val on = value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+      var link: Link? = null
+      val accepted =
+        synchronized(Bluetooth) {
+          links[device.address]?.let { end(it) }
+          val room = links.size < MAX_LINKS && server != null
+          if (on && room && !preparedWrite) {
+            link = Link(nextId++, device).also { links[device.address] = it }
+          }
+          !on || link != null
+        }
+      if (responseNeeded) answer(device, requestId, accepted, null)
+      link?.let { opened(it.id) }
+    }
+
+    override fun onCharacteristicWriteRequest(
+      device: BluetoothDevice,
+      requestId: Int,
+      characteristic: BluetoothGattCharacteristic,
+      preparedWrite: Boolean,
+      responseNeeded: Boolean,
+      offset: Int,
+      value: ByteArray,
+    ) {
+      val link = synchronized(Bluetooth) { links[device.address] }
+      val expected = characteristic.uuid == TO_SERVICE && !preparedWrite && offset == 0
+      val accepted = expected && link != null && received(link.id, value)
+      if (responseNeeded) answer(device, requestId, accepted, null)
+    }
+
+    override fun onNotificationSent(device: BluetoothDevice, status: Int) {
+      val link = synchronized(Bluetooth) { links[device.address] } ?: return
+      if (status != BluetoothGatt.GATT_SUCCESS) link.open = false
+      link.confirmed.release()
+    }
+
+    private fun answer(device: BluetoothDevice, requestId: Int, ok: Boolean, value: ByteArray?) {
+      val status = if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+      try {
+        server?.sendResponse(device, requestId, status, 0, value)
+      } catch (_: RuntimeException) {
+        // The device left, or the permission was taken away.
+      }
+    }
+  }
+}

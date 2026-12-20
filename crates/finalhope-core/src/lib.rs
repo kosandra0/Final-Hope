@@ -1,0 +1,361 @@
+//! Application services shared by the desktop and Android apps.
+
+pub mod console;
+mod files;
+mod groups;
+mod messaging;
+mod node;
+
+pub use files::{FileInfo, MAX_BLUETOOTH_BYTES, MAX_FILE_BYTES, PIECE_BYTES, safe_name};
+pub use groups::{Copy, Group, GroupMember, GroupMessage};
+pub use messaging::{AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
+pub use node::{BluetoothState, LanState, Nearby, Node, Route, Snapshot};
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use finalhope_e2ee::{E2eeError, Vault};
+use finalhope_identity::{Identity, IdentityError, KeyProtector, KeyStore};
+use finalhope_protocol::Id;
+use finalhope_storage::{ProfileRow, Storage, StorageError};
+use finalhope_username::{Username, UsernameError};
+use serde::Serialize;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const REDUCED_MOTION: &str = "reduced_motion";
+const LAN: &str = "lan";
+const BLUETOOTH: &str = "bluetooth";
+const BACKGROUND: &str = "background";
+const RELAY: &str = "relay";
+const HIDE_TYPING: &str = "hide_typing";
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error(transparent)]
+    Username(#[from] UsernameError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+    #[error("the data folder could not be created")]
+    DataFolder,
+    #[error("the identity is not available")]
+    NotReady,
+    #[error(transparent)]
+    Encryption(#[from] E2eeError),
+    #[error("the message is empty")]
+    TextEmpty,
+    #[error("the message is too long")]
+    TextTooLong,
+    #[error("the kind of alert is not known")]
+    UnknownAlert,
+    #[error("there is nobody to alert")]
+    NoContacts,
+    #[error("an alert was sent a moment ago")]
+    AlertTooSoon,
+    #[error("the place is not valid")]
+    BadPlace,
+    #[error("the file is empty")]
+    FileEmpty,
+    #[error("the file is too large")]
+    FileTooLarge,
+    #[error("the file changed while it was read")]
+    FileChanged,
+    #[error("the file can't be used")]
+    FileUnavailable,
+    #[error("too much space is used by files")]
+    FilesFull,
+    #[error("there is not enough free space")]
+    NoSpace,
+    #[error("the group is not known")]
+    UnknownGroup,
+    #[error("the name of the group is not valid")]
+    BadGroupName,
+    #[error("there is no room for more")]
+    GroupFull,
+    #[error("nobody else is in the group yet")]
+    GroupEmpty,
+    #[error("that is not allowed")]
+    NotAllowed,
+    #[error("that is not possible yet")]
+    Later,
+    #[error("this person is not in the contact list")]
+    UnknownContact,
+    #[error("this person is blocked")]
+    Blocked,
+    #[error("the local network could not be used")]
+    LanUnavailable,
+    #[error("the address is not valid")]
+    BadAddress,
+    #[error("no device answered at that address")]
+    NoAnswer,
+}
+
+impl CoreError {
+    /// Stable code for the interface. Carries no paths or private data.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Username(UsernameError::Empty) => "username_empty",
+            Self::Username(UsernameError::TooShort) => "username_too_short",
+            Self::Username(UsernameError::TooLong) => "username_too_long",
+            Self::Username(UsernameError::InvalidCharacter) => "username_invalid_character",
+            Self::Username(UsernameError::MustStartWithLetter) => "username_must_start_with_letter",
+            Self::Username(UsernameError::BadSeparator) => "username_bad_separator",
+            Self::Username(UsernameError::Reserved) => "username_reserved",
+            Self::Identity(IdentityError::Randomness) => "secure_random_unavailable",
+            Self::Identity(_) => "identity_unavailable",
+            Self::Storage(StorageError::NewerSchema) => "storage_newer",
+            Self::Storage(StorageError::Damaged) => "storage_damaged",
+            Self::Storage(StorageError::ProfileExists) => "profile_exists",
+            Self::Storage(_) | Self::DataFolder => "storage_unavailable",
+            Self::NotReady => "not_ready",
+            Self::Encryption(E2eeError::Randomness) => "secure_random_unavailable",
+            Self::Encryption(_) => "encryption_failed",
+            Self::TextEmpty => "text_empty",
+            Self::TextTooLong => "text_too_long",
+            Self::UnknownAlert => "alert_unknown",
+            Self::NoContacts => "alert_no_contacts",
+            Self::AlertTooSoon => "alert_too_soon",
+            Self::BadPlace => "place_invalid",
+            Self::FileEmpty => "file_empty",
+            Self::FileTooLarge => "file_too_large",
+            Self::FileChanged => "file_changed",
+            Self::FileUnavailable => "file_unavailable",
+            Self::FilesFull => "files_full",
+            Self::NoSpace => "no_space",
+            Self::UnknownGroup => "group_unknown",
+            Self::BadGroupName => "group_name_invalid",
+            Self::GroupFull => "group_full",
+            Self::GroupEmpty => "group_empty",
+            Self::NotAllowed | Self::Later => "not_allowed",
+            Self::UnknownContact => "contact_unknown",
+            Self::Blocked => "contact_blocked",
+            Self::LanUnavailable => "lan_unavailable",
+            Self::BadAddress => "address_invalid",
+            Self::NoAnswer => "address_no_answer",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Profile {
+    pub username: String,
+    pub short_code: String,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityProblem {
+    KeyMissing,
+    KeyUnreadable,
+    KeyMismatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Session {
+    NeedsProfile,
+    Ready {
+        profile: Profile,
+    },
+    /// A profile exists but its key cannot be used. A new key is never made
+    /// silently, because contacts would see a different identity.
+    IdentityProblem {
+        problem: IdentityProblem,
+    },
+}
+
+/// What is needed to talk to others. Present only when the key can be used.
+struct Unlocked {
+    identity: Arc<Identity>,
+    vault: Vault,
+}
+
+impl Unlocked {
+    fn new(identity: Identity) -> Self {
+        Self {
+            vault: Vault::new(&identity.derive_key(b"FINAL-HOPE stored data v1")),
+            identity: Arc::new(identity),
+        }
+    }
+}
+
+pub struct Core {
+    storage: Storage,
+    keys: KeyStore,
+    session: Session,
+    unlocked: Option<Unlocked>,
+    /// Where files wait, encrypted.
+    files: PathBuf,
+    /// How much of our files the other devices have, since the app started.
+    served: RefCell<HashMap<Id, u64>>,
+}
+
+impl Core {
+    pub fn open(directory: &Path, protector: Box<dyn KeyProtector>) -> Result<Self, CoreError> {
+        fs::create_dir_all(directory).map_err(|_| CoreError::DataFolder)?;
+        let storage = Storage::open(&directory.join("finalhope.db"))?;
+        let keys = KeyStore::new(directory, protector);
+        let mut unlocked = None;
+        let session = match storage.profile()? {
+            None => Session::NeedsProfile,
+            Some(row) => match keys.load() {
+                Ok(Some(identity)) if identity.public_key().as_bytes()[..] == row.public_key => {
+                    let profile = profile(&row, &identity);
+                    unlocked = Some(Unlocked::new(identity));
+                    Session::Ready { profile }
+                }
+                Ok(Some(_)) => problem(IdentityProblem::KeyMismatch),
+                Ok(None) => problem(IdentityProblem::KeyMissing),
+                Err(_) => problem(IdentityProblem::KeyUnreadable),
+            },
+        };
+        let core = Self {
+            storage,
+            keys,
+            session,
+            unlocked,
+            files: directory.join("files"),
+            served: RefCell::default(),
+        };
+        core.open_files()?;
+        Ok(core)
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn create_profile(&mut self, username: &str) -> Result<(), CoreError> {
+        let username = Username::parse(username)?;
+        if self.session != Session::NeedsProfile {
+            return Err(StorageError::ProfileExists.into());
+        }
+        // A key without a profile means setup was interrupted: carry on with it.
+        let identity = match self.keys.load()? {
+            Some(identity) => identity,
+            None => self.keys.create()?,
+        };
+        let row = ProfileRow {
+            username: username.as_str().to_owned(),
+            public_key: identity.public_key().as_bytes().to_vec(),
+            created_at_ms: now_ms(),
+        };
+        self.storage.create_profile(&row)?;
+        self.session = Session::Ready {
+            profile: profile(&row, &identity),
+        };
+        self.unlocked = Some(Unlocked::new(identity));
+        Ok(())
+    }
+
+    /// Changes the label only. The identity stays the same.
+    pub fn rename(&mut self, username: &str) -> Result<(), CoreError> {
+        let username = Username::parse(username)?;
+        let Session::Ready { profile } = &mut self.session else {
+            return Err(CoreError::NotReady);
+        };
+        self.storage.rename(username.as_str())?;
+        profile.username = username.as_str().to_owned();
+        Ok(())
+    }
+
+    pub fn reduced_motion(&self) -> Result<bool, CoreError> {
+        self.is_on(REDUCED_MOTION)
+    }
+
+    pub fn set_reduced_motion(&self, enabled: bool) -> Result<(), CoreError> {
+        self.turn(REDUCED_MOTION, enabled)
+    }
+}
+
+impl Core {
+    /// Off until the person turns it on, because it makes the device visible
+    /// to others on the same network.
+    pub fn lan_wanted(&self) -> Result<bool, CoreError> {
+        self.is_on(LAN)
+    }
+
+    pub fn set_lan_wanted(&self, wanted: bool) -> Result<(), CoreError> {
+        self.turn(LAN, wanted)
+    }
+
+    /// Off until the person turns it on, for the same reason.
+    pub fn bluetooth_wanted(&self) -> Result<bool, CoreError> {
+        self.is_on(BLUETOOTH)
+    }
+
+    pub fn set_bluetooth_wanted(&self, wanted: bool) -> Result<(), CoreError> {
+        self.turn(BLUETOOTH, wanted)
+    }
+
+    /// Keep working while the app is not on screen. Only Android asks.
+    pub fn background_wanted(&self) -> Result<bool, CoreError> {
+        self.is_on(BACKGROUND)
+    }
+
+    pub fn set_background_wanted(&self, wanted: bool) -> Result<(), CoreError> {
+        self.turn(BACKGROUND, wanted)
+    }
+
+    /// Carry messages for contacts, and let contacts carry ours.
+    pub fn relay_wanted(&self) -> Result<bool, CoreError> {
+        self.is_on(RELAY)
+    }
+
+    /// Turning it off also deletes what was being carried for others.
+    pub fn set_relay_wanted(&self, wanted: bool) -> Result<(), CoreError> {
+        self.turn(RELAY, wanted)?;
+        if !wanted {
+            self.storage.drop_carried(now_ms(), true)?;
+        }
+        Ok(())
+    }
+
+    /// Let contacts see when we are writing to them.
+    pub fn shows_typing(&self) -> Result<bool, CoreError> {
+        Ok(!self.is_on(HIDE_TYPING)?)
+    }
+
+    pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
+        self.turn(HIDE_TYPING, !shown)
+    }
+
+    pub fn carried_count(&self) -> Result<u32, CoreError> {
+        Ok(self.storage.carried_waiting()?)
+    }
+
+    fn is_on(&self, setting: &str) -> Result<bool, CoreError> {
+        Ok(self.storage.setting(setting)?.as_deref() == Some("true"))
+    }
+
+    fn turn(&self, setting: &str, on: bool) -> Result<(), CoreError> {
+        let value = if on { "true" } else { "false" };
+        Ok(self.storage.set_setting(setting, value)?)
+    }
+}
+
+fn problem(problem: IdentityProblem) -> Session {
+    Session::IdentityProblem { problem }
+}
+
+fn profile(row: &ProfileRow, identity: &Identity) -> Profile {
+    Profile {
+        username: row.username.clone(),
+        short_code: identity.public_key().short_code(),
+        created_at_ms: row.created_at_ms,
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
