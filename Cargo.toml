@@ -44,6 +44,12 @@ zeroize = "1"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# Full debug information makes the Windows linker need more than 3 GB of memory.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # Without this, encryption makes files crawl in debug builds, above all on phones.
 [profile.dev.package.chacha20]
 opt-level = 3

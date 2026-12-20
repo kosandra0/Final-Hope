@@ -61,8 +61,28 @@ impl Patience {
     }
 }
 
+/// The last owner can be one of the runtime's own tasks, or a task of the app,
+/// and those must not wait for it to end.
+struct Engine(Option<Runtime>);
+
+impl std::ops::Deref for Engine {
+    type Target = Runtime;
+
+    fn deref(&self) -> &Runtime {
+        self.0.as_ref().expect("only taken on drop")
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 pub struct Reader {
-    runtime: Arc<Runtime>,
+    runtime: Arc<Engine>,
     stream: RecvStream,
     patience: Patience,
 }
@@ -89,7 +109,7 @@ impl Read for Reader {
 }
 
 pub struct Writer {
-    runtime: Arc<Runtime>,
+    runtime: Arc<Engine>,
     stream: SendStream,
 }
 
@@ -119,7 +139,7 @@ struct Known {
 }
 
 struct Shared {
-    runtime: Arc<Runtime>,
+    runtime: Arc<Engine>,
     endpoint: Endpoint,
     /// Without servers, for tests on one device.
     alone: bool,
@@ -157,24 +177,30 @@ impl Internet {
         on_stream: OnStream,
         on_status: OnStatus,
     ) -> io::Result<Self> {
-        let runtime = Arc::new(
+        let runtime = Arc::new(Engine(Some(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
                 .build()?,
-        );
+        )));
         let builder = if alone {
             Endpoint::builder(presets::Minimal).relay_mode(iroh::RelayMode::Disabled)
         } else {
             Endpoint::builder(presets::N0)
         };
-        let endpoint = runtime
-            .block_on(
-                builder
-                    .secret_key(SecretKey::from_bytes(secret))
-                    .alpns(vec![PROTOCOL.to_vec()])
-                    .bind(),
-            )
+        #[cfg(test)]
+        let builder = if tests::ONLY_RELAYS.with(std::cell::Cell::get) {
+            builder.clear_ip_transports()
+        } else {
+            builder
+        };
+        let bind = builder
+            .secret_key(SecretKey::from_bytes(secret))
+            .alpns(vec![PROTOCOL.to_vec()])
+            .bind();
+        // The app calls this from a runtime of its own, where waiting is not allowed.
+        let endpoint = thread::scope(|scope| scope.spawn(|| runtime.block_on(bind)).join())
+            .map_err(|_| io::Error::other("the endpoint could not be made"))?
             .map_err(io::Error::other)?;
         let shared = Arc::new(Shared {
             runtime: Arc::clone(&runtime),
@@ -387,6 +413,11 @@ mod tests {
 
     use super::*;
 
+    thread_local! {
+        /// As on networks that let nothing through directly, such as many mobile ones.
+        pub static ONLY_RELAYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
     fn start(
         secret: u8,
         wanted: Vec<Key>,
@@ -443,6 +474,17 @@ mod tests {
     #[test]
     #[ignore = "uses public servers"]
     fn devices_find_each_other_by_key_alone() {
+        find_each_other();
+    }
+
+    #[test]
+    #[ignore = "uses public servers"]
+    fn a_relay_is_enough_where_no_direct_way_exists() {
+        ONLY_RELAYS.set(true);
+        find_each_other();
+    }
+
+    fn find_each_other() {
         let mut secret = [0; 2];
         // New keys each time, so that nothing is remembered from earlier runs.
         let now = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
@@ -456,6 +498,20 @@ mod tests {
         });
         let answer = received.recv_timeout(Duration::from_secs(60)).unwrap();
         assert_eq!(&answer, b"hello");
+    }
+
+    #[test]
+    fn it_can_be_turned_on_and_off_inside_another_runtime() {
+        let app = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+        app.block_on(async {
+            tokio::spawn(async {
+                for secret in 3..6 {
+                    drop(start(secret, Vec::new(), true, echo));
+                }
+            })
+            .await
+            .unwrap();
+        });
     }
 
     #[test]

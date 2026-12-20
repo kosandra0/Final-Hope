@@ -1,5 +1,6 @@
 package app.finalhope.messenger
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -47,5 +48,11 @@ class MainActivity : TauriActivity() {
       view.setPadding(space.left, space.top, space.right, space.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  @Deprecated("The replacement needs a callback that is registered before the question")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    Bluetooth.turnedOn(this, requestCode, resultCode)
   }
 }

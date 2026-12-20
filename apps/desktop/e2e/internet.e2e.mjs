@@ -49,7 +49,7 @@ try {
   await phone.fill("#their-code", codes[0]);
   await phone.click("Add person");
   phone.shot("i2-codes.png");
-  check("entering both codes makes contacts", await eventually(async () => (await contact(pc))?.relationship === "contact" && (await contact(phone))?.relationship === "contact"));
+  check("entering both codes makes contacts", await eventually(async () => (await contact(pc))?.relationship === "added" && (await contact(phone))?.relationship === "added"));
   await exchange(pc, phone, "Wi-Fi");
   await pc.shot("i3-linked.png"); phone.shot("i4-linked.png");
 
@@ -57,8 +57,15 @@ try {
     sh("svc data enable"); sh("svc wifi disable");
     check("the phone is on mobile data", await eventually(() => /NetworkAgentInfo \[MOBILE.*CONNECTED\/CONNECTED/.test(sh("dumpsys connectivity | grep 'NetworkAgentInfo \\[MOBILE'")), 40));
     await sleep(8000);
-    await exchange(pc, phone, "Mobile");
-    phone.shot("i5-mobile.png");
+    // A SIM card without a data plan connects, but nothing ever answers.
+    const answers = sh("echo | timeout 8 nc -w 6 1.1.1.1 80 >/dev/null 2>&1; ping -c 2 -W 4 1.1.1.1 | grep -c 'bytes from'  || true") !== "0";
+    if (answers) {
+      await exchange(pc, phone, "Mobile");
+      phone.shot("i5-mobile.png");
+    } else {
+      console.log("NOT TESTED: this SIM card gives no internet");
+      check("the phone says that it has no internet", await eventually(async () => (await snapshot(phone)).internet === "waiting"));
+    }
     sh("svc wifi enable");
     if (!hadData) sh("svc data disable");
     await sleep(12000);

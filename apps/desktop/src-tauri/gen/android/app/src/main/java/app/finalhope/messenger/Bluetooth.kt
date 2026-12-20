@@ -245,7 +245,8 @@ object Bluetooth {
     try {
       when (need) {
         1 -> activity.requestPermissions(permissions(), REQUEST)
-        2 -> activity.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        2 ->
+          activity.startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQUEST)
         3 -> activity.requestPermissions(SEARCHING, REQUEST)
         4 -> activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
       }
@@ -264,6 +265,11 @@ object Bluetooth {
       val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
       activity.startActivity(settings.setData(Uri.fromParts("package", activity.packageName, null)))
     }
+  }
+
+  /** The person answered whether Bluetooth should be turned on. */
+  fun turnedOn(activity: Activity, request: Int, result: Int) {
+    if (request == REQUEST && result == Activity.RESULT_OK) fix(activity, needs(activity))
   }
 
   private fun service(): BluetoothGattService {
