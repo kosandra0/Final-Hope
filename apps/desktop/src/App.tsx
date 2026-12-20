@@ -127,6 +127,17 @@ function Notice({ title, children }: { title: string; children: React.ReactNode 
   );
 }
 
+/** The same rules as the Rust core, so the problem shows while typing. Reserved names are checked on saving. */
+export function usernameProblem(name: string): string | undefined {
+  if (name === "") return undefined;
+  if (!/^[A-Za-z0-9_]*$/.test(name)) return "username_invalid_character";
+  if (!/^[A-Za-z]/.test(name)) return "username_must_start_with_letter";
+  if (name.length > 24) return "username_too_long";
+  if (name.endsWith("_") || name.includes("__")) return "username_bad_separator";
+  if (name.length < 3) return "username_too_short";
+  return undefined;
+}
+
 function UsernameForm(props: {
   action: string;
   initial?: string;
@@ -138,6 +149,7 @@ function UsernameForm(props: {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const problem = usernameProblem(username);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -168,13 +180,13 @@ function UsernameForm(props: {
         }}
         autoComplete="off"
         spellCheck={false}
-        aria-invalid={Boolean(error)}
+        aria-invalid={Boolean(error || problem)}
         aria-describedby={`${id}-hint ${id}-error`}
       />
       <p id={`${id}-hint`} className="muted">
-        3 to 24 letters, digits or underscores. Saved in lowercase.
+        3 to 24 letters, digits or underscores. Saved in lowercase. <span className="count">{username.length} of 24</span>
       </p>
-      <p id={`${id}-error`} className="error" role="alert">{error}</p>
+      <p id={`${id}-error`} className="error" role="alert">{error ?? (problem && errorMessage(problem))}</p>
       <button type="submit" className="main" disabled={busy}>{props.action}</button>
       <span role="status" className="saved">{saved ? "Saved" : ""}</span>
     </form>

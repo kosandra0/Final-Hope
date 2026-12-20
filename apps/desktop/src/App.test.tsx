@@ -781,3 +781,25 @@ test("the phone says what Bluetooth needs and offers the next step", async () =>
   await userEvent.click(await screen.findByRole("button", { name: "Turn on the phone's Bluetooth" }));
   expect(fix).toHaveBeenCalled();
 });
+
+test("the username form says what is wrong while typing, with the same rules as the core", async () => {
+  const { usernameProblem } = await import("./App");
+  expect(usernameProblem("")).toBeUndefined();
+  expect(usernameProblem("al")).toBe("username_too_short");
+  expect(usernameProblem("9lives")).toBe("username_must_start_with_letter");
+  expect(usernameProblem("ali ce")).toBe("username_invalid_character");
+  expect(usernameProblem("é_x")).toBe("username_invalid_character");
+  expect(usernameProblem("alice_")).toBe("username_bad_separator");
+  expect(usernameProblem("a__b")).toBe("username_bad_separator");
+  expect(usernameProblem("a".repeat(25))).toBe("username_too_long");
+  expect(usernameProblem("Alice_2")).toBeUndefined();
+  backend({ load: () => snapshot({ state: "needs_profile" }) });
+  render(<App />);
+  const field = await screen.findByLabelText("Username");
+  await userEvent.type(field, "9x");
+  expect(screen.getByRole("alert").textContent).toBe("Start with a letter.");
+  expect(screen.getByText("2 of 24")).toBeTruthy();
+  await userEvent.clear(field);
+  await userEvent.type(field, "max_1");
+  expect(screen.getByRole("alert").textContent).toBe("");
+});
