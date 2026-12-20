@@ -1,0 +1,342 @@
+"use strict";
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (id) => document.getElementById(id);
+const GLYPHS = "0123456789abcdef#$%&*+=<>/?";
+const anyGlyph = () => GLYPHS[(Math.random() * GLYPHS.length) | 0];
+
+/** Turns noise into `text`, from left to right. The newest call wins. */
+const runs = new WeakMap();
+function decode(element, text, ms) {
+  const run = {};
+  runs.set(element, run);
+  if (calm) { element.textContent = text; return Promise.resolve(); }
+  return new Promise((done) => {
+    const start = performance.now();
+    const step = (now) => {
+      if (runs.get(element) !== run) return done();
+      const ready = Math.floor(Math.min(1, (now - start) / ms) * text.length);
+      element.textContent = text.slice(0, ready) + [...text.slice(ready, ready + 14)].map((c) => (c === " " ? c : anyGlyph())).join("");
+      if (ready < text.length) requestAnimationFrame(step); else done();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/* The field: cipher text that a passing radio wave turns into a message. */
+{
+  const canvas = $("field");
+  const paint = canvas.getContext("2d");
+  const LEVELS = 10;
+  const NOTES = ["we are safe", "water at the school", "bridge is closed", "bring batteries", "see you at 6", "all here, all fine"];
+  let cell, columns, rows, chars, heat, locked, atlas, scale, frame = 0, last = 0, note = 0, visible = true;
+  const RIPPLE = 190, RIPPLE_MS = 900;
+  let waves = [], ripples = [];
+
+  function build() {
+    const box = canvas.getBoundingClientRect();
+    scale = Math.min(devicePixelRatio || 1, 2);
+    cell = box.width < 700 ? 15 : 18;
+    canvas.width = box.width * scale;
+    canvas.height = box.height * scale;
+    columns = Math.ceil(box.width / cell);
+    rows = Math.ceil(box.height / cell);
+    chars = Array.from({ length: columns * rows }, anyGlyph);
+    heat = new Float32Array(columns * rows);
+    locked = new Float64Array(columns * rows);
+    atlas = new Map();
+  }
+  function glyph(char, level) {
+    const key = char + level;
+    let tile = atlas.get(key);
+    if (!tile) {
+      tile = document.createElement("canvas");
+      tile.width = tile.height = cell * scale;
+      const p = tile.getContext("2d");
+      p.font = `${level > 7 ? 700 : 400} ${cell * 0.74 * scale}px "Martian Mono", Consolas, monospace`;
+      p.textAlign = "center";
+      p.textBaseline = "middle";
+      p.fillStyle = level > 8 ? "#e3f7ea" : `rgba(61,240,138,${0.19 + (level / LEVELS) * 0.81})`;
+      p.fillText(char, tile.width / 2, tile.height / 2);
+      atlas.set(key, tile);
+    }
+    return tile;
+  }
+  /** Sends a wave from a point, and leaves a message where it passes. */
+  function send(x, y) {
+    const text = NOTES[note++ % NOTES.length];
+    const small = columns * cell < 1150;
+    const column = small
+      ? 1 + ((Math.random() * Math.max(1, columns - text.length - 2)) | 0)
+      : Math.min(columns - text.length - 2, Math.floor(columns * (0.6 + Math.random() * 0.2)));
+    const row = small ? rows - 5 - ((Math.random() * 5) | 0) : 3 + ((Math.random() * (rows - 8)) | 0);
+    waves.push({ x, y, r: 0, at: Math.max(0, row) * columns + Math.max(0, column), text });
+    if (waves.length > 4) waves.shift();
+  }
+  /** The pointer leaves small ripples behind, like a finger drawn through water. */
+  function ripple(x, y) {
+    ripples.push({ x, y, age: 0 });
+    if (ripples.length > 14) ripples.shift();
+  }
+  function draw(now, ms) {
+    const width = 110;
+    for (const wave of waves) wave.r += ms * 0.34;
+    for (const one of ripples) one.age += ms / RIPPLE_MS;
+    waves = waves.filter((wave) => wave.r < Math.hypot(columns, rows) * cell);
+    ripples = ripples.filter((one) => one.age < 1);
+    const cooling = Math.pow(0.93, ms / 33);
+    paint.clearRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < chars.length; i++) {
+      const x = (i % columns) * cell, y = ((i / columns) | 0) * cell;
+      let dx = 0, dy = 0;
+      heat[i] *= cooling;
+      for (const wave of waves) {
+        const away = Math.hypot(x - wave.x, y - wave.y) || 1;
+        const gap = wave.r - away;
+        if (gap < 0 || gap > width) continue;
+        const force = (1 - gap / width) * Math.max(0.5, 1 - wave.r / 1800);
+        heat[i] = Math.max(heat[i], force * 0.85);
+        // The shock pushes the characters outwards, and they swing back.
+        const push = Math.sin((gap / width) * Math.PI * 2) * force * cell * 0.7;
+        dx += ((x - wave.x) / away) * push;
+        dy += ((y - wave.y) / away) * push;
+        const place = i - wave.at;
+        if (place >= 0 && place < wave.text.length) { chars[i] = wave.text[place]; locked[i] = now + 7000; }
+        else if (locked[i] < now && Math.random() < 0.25) chars[i] = anyGlyph();
+      }
+      for (const one of ripples) {
+        const ox = x - one.x, oy = y - one.y;
+        if (ox > RIPPLE || ox < -RIPPLE || oy > RIPPLE || oy < -RIPPLE) continue;
+        const away = Math.hypot(ox, oy) || 1;
+        const gap = Math.abs(one.age * RIPPLE - away);
+        if (gap > 44) continue;
+        const force = (1 - gap / 44) * (1 - one.age);
+        heat[i] = Math.max(heat[i], force * 0.75);
+        const push = Math.sin(now / 55 + away / 9) * force * cell * 0.42;
+        dx += (ox / away) * push;
+        dy += (oy / away) * push;
+      }
+      const most = cell * 0.8;
+      dx = Math.max(-most, Math.min(most, dx));
+      dy = Math.max(-most, Math.min(most, dy));
+      const level = locked[i] > now ? LEVELS - 1 : Math.min(LEVELS - 2, Math.round(heat[i] * LEVELS));
+      paint.drawImage(glyph(chars[i], level), (x + dx) * scale, (y + dy) * scale);
+    }
+  }
+  function loop(now) {
+    frame = 0;
+    // Full speed only while something moves.
+    if (now - last > (ripples.length || waves.length ? 12 : 60)) { draw(now, Math.min(50, now - last)); last = now; }
+    run();
+  }
+  function run() {
+    if (!frame && visible && !calm && !document.hidden) frame = requestAnimationFrame(loop);
+  }
+  function begin() {
+    build();
+    const { width, height } = canvas.getBoundingClientRect();
+    waves = [];
+    send(width * 0.5, height * 0.75);
+    if (calm) {
+      const { at, text } = waves[0];
+      waves = [];
+      [...text].forEach((c, i) => { chars[at + i] = c; locked[at + i] = Infinity; });
+      draw(0, 0);
+    }
+    run();
+  }
+  canvas.addEventListener("pointerdown", (event) => {
+    const box = canvas.getBoundingClientRect();
+    if (!calm) send(event.clientX - box.left, event.clientY - box.top);
+  });
+  // Listens on the whole section, so the ripples also follow the pointer over the text.
+  let trail;
+  canvas.parentElement.addEventListener("pointermove", (event) => {
+    if (calm) return;
+    const box = canvas.getBoundingClientRect();
+    const x = event.clientX - box.left, y = event.clientY - box.top;
+    if (trail && Math.hypot(x - trail.x, y - trail.y) < 26) return;
+    trail = { x, y };
+    ripple(x, y);
+  }, { passive: true });
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; run(); }).observe(canvas);
+  document.addEventListener("visibilitychange", run);
+  let width = innerWidth;
+  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; begin(); } });
+  setInterval(() => {
+    if (!visible || document.hidden || calm || waves.length) return;
+    const box = canvas.getBoundingClientRect();
+    send(Math.random() * box.width, box.height * (0.5 + Math.random() * 0.5));
+  }, 3500);
+  document.fonts.load('700 16px "Martian Mono"').catch(() => {}).then(begin);
+}
+
+/* The demo: real encryption in the browser, sent nowhere. */
+{
+  const form = $("demo");
+  const hold = (ms) => new Promise((r) => setTimeout(r, calm ? 0 : ms));
+  let turn = 0;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = $("plain").value.trim();
+    if (!text) { $("state").textContent = "Write a message first."; return $("plain").focus(); }
+    const mine = ++turn;
+    form.classList.remove("sent", "flying");
+    $("opened").textContent = "Waiting for a message";
+    $("state").textContent = "";
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
+    await decode($("cipher"), [...new Uint8Array(sealed)].map((b) => b.toString(16).padStart(2, "0")).join(" "), 700);
+    if (mine !== turn) return;
+    form.classList.add("flying");
+    await hold(900);
+    const opened = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, sealed));
+    if (mine !== turn) return;
+    form.classList.add("sent");
+    await decode($("opened"), opened, 600);
+    if (mine === turn) $("state").textContent = "Delivered";
+  });
+}
+
+/* The carried message follows the scroll. */
+{
+  const section = $("carry"), line = $("done"), letter = $("letter");
+  const steps = [...$("steps").children];
+  const long = line.getTotalLength();
+  const move = () => {
+    const box = section.getBoundingClientRect();
+    const seen = calm ? 1 : Math.min(1, Math.max(0, -(box.top - 68) / (box.height - innerHeight)));
+    // It rests with Ravi in the middle of the way.
+    const way = seen < 0.4 ? (seen / 0.4) * 0.5 : seen < 0.6 ? 0.5 : 0.5 + Math.min(1, (seen - 0.6) / 0.3) * 0.5;
+    const at = line.getPointAtLength(way * long);
+    letter.setAttribute("transform", `translate(${at.x} ${at.y})`);
+    line.style.strokeDashoffset = 1 - way;
+    const on = seen < 0.3 ? 0 : seen < 0.62 ? 1 : 2;
+    steps.forEach((step, i) => step.classList.toggle("on", i === on));
+  };
+  if (!calm) section.classList.add("live");
+  let waiting = false;
+  addEventListener("scroll", () => {
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(() => { waiting = false; move(); });
+  }, { passive: true });
+  addEventListener("resize", move);
+  move();
+}
+
+/* Short glitches: on arrival, now and then, and under the pointer. */
+{
+  const title = document.querySelector(".glitch");
+  const hit = () => {
+    if (calm || document.hidden) return;
+    title.classList.remove("on");
+    void title.offsetWidth;
+    title.classList.add("on");
+  };
+  title.addEventListener("animationend", (event) => { if (event.target === title && !event.pseudoElement) title.classList.remove("on"); });
+  title.parentElement.addEventListener("pointerenter", hit);
+  setTimeout(hit, 500);
+  setInterval(hit, 9000);
+
+  // Headings decode once, when they come into view. Screen readers get the real text at once.
+  const seen = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      seen.unobserve(target);
+      decode(target, target.getAttribute("aria-label"), 600);
+    }
+  }, { rootMargin: "0px 0px -12% 0px" });
+  for (const heading of document.querySelectorAll("h2")) {
+    heading.setAttribute("aria-label", heading.textContent);
+    if (!calm) seen.observe(heading);
+  }
+}
+
+/* Choosing a menu item: the page is wiped, jumps, and is uncovered. */
+{
+  const sweep = $("sweep");
+  const links = [...document.querySelectorAll("nav a")];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let busy = false;
+  for (const link of links) {
+    link.addEventListener("click", async (event) => {
+      if (calm || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      if (busy) return;
+      busy = true;
+      const target = document.querySelector(link.hash);
+      decode(link, link.dataset.name ??= link.textContent, 300);
+      sweep.className = "sweep in";
+      await wait(370);
+      history.pushState(null, "", link.hash);
+      target.scrollIntoView({ behavior: "instant" });
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      await wait(40);
+      sweep.className = "sweep out";
+      await wait(450);
+      sweep.className = "sweep";
+      busy = false;
+    });
+  }
+  // The menu marks the part that is in the middle of the screen.
+  const parts = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      const link = links.find(({ hash }) => hash === `#${target.id}`);
+      if (isIntersecting) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+  }, { rootMargin: "-50% 0px -50% 0px" });
+  for (const { hash } of links) parts.observe(document.querySelector(hash));
+}
+
+/* The terminal answers from a fixed list. Nothing typed is ever run. */
+{
+  const lines = $("lines");
+  const print = (text, kind = "") => {
+    const line = document.createElement("p");
+    line.className = kind;
+    line.textContent = text;
+    lines.append(line);
+    while (lines.children.length > 60) lines.firstChild.remove();
+    lines.scrollTop = lines.scrollHeight;
+    return line;
+  };
+  const answers = {
+    help: () => "Commands: " + Object.keys(answers).join(", "),
+    links: () => "Local Wi-Fi: 1.1 to 1.7 MB a second, files up to 100 MB\nBluetooth: 1 to 4 KB a second, files up to 1 MB",
+    security: () => "Messages: Olm, through vodozemac\nConnections: Noise, through snow\nIdentity: Ed25519 keys, kept on your device\nIndependent review: not done yet",
+    limits: () => "Two PCs can't connect to each other yet.\nA message is carried by one person at most.\nIt does not replace emergency services.",
+    verify: () => `Windows SHA-256\n${$("h1").textContent}\nAndroid SHA-256\n${$("h2").textContent}`,
+    seal: () => "Sealed: " + [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("") + "\nThat was random data. Use “Try it” to seal your own words.",
+    clear: () => { lines.replaceChildren(); return ""; },
+  };
+  const ask = (input) => {
+    const name = input.trim().toLowerCase();
+    if (!name) return;
+    print("> " + input.trim(), "typed");
+    const answer = Object.hasOwn(answers, name) ? answers[name]() : "Unknown command. Type help to see the commands.";
+    if (answer) decode(print(answer), answer, Math.min(700, answer.length * 6)).then(() => { lines.scrollTop = lines.scrollHeight; });
+  };
+  $("ask").addEventListener("submit", (event) => {
+    event.preventDefault();
+    ask($("command").value);
+    $("command").value = "";
+  });
+  for (const name of Object.keys(answers)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.addEventListener("click", () => ask(name));
+    $("commands").append(button);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const ok = await navigator.clipboard.writeText($(button.dataset.copy).textContent).then(() => true, () => false);
+    button.textContent = ok ? "Copied" : "Select it and copy by hand";
+    setTimeout(() => { button.textContent = "Copy fingerprint"; }, 2500);
+  });
+}
