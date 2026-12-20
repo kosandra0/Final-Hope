@@ -26,7 +26,10 @@ try {
   for (const app of [phone, pc]) await app.invoke(command, { enabled: true });
   check("linked", await eventually(async () => (await snapshot(pc)).nearby.length === 1 && (await snapshot(phone)).nearby.length === 1));
   for (const [app, name] of [[phone, "pc_user"], [pc, "phone_user"]]) { await app.until(`Add ${name}`); await app.click(`Add ${name}`); await sleep(1000); }
-  check("no location permission was asked for so far", !granted());
+  // Over Bluetooth, Android 10 needs location to scan, so it was asked for when Bluetooth was turned on.
+  const askable = kind !== "bluetooth";
+  if (askable) check("no location permission was asked for so far", !granted());
+  else check("location was granted for Bluetooth scanning", granted());
 
   // The PC types one in.
   await pc.click("Share a place");
@@ -46,6 +49,7 @@ try {
   check("touch targets are at least 48px high", await phone.js(`[...document.querySelectorAll("button,summary,input")].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().height>=48)`));
 
   // The phone asks for permission only now.
+  if (askable) {
   await phone.press("Use my position");
   check("Android asks the person", await eventually(() => /GrantPermissionsActivity|permissioncontroller|packageinstaller/i.test(sh("dumpsys activity activities | grep -m1 mResumedActivity || true")), 10));
   await sleep(1000);
@@ -54,6 +58,7 @@ try {
   sh(`input tap ${(deny[0] + deny[2]) / 2} ${(deny[1] + deny[3]) / 2}`);
   check("a refusal is explained", await phone.until("may not use your location", 10));
   check("the chat still works", (await phone.invoke("send_text", { id: (await snapshot(phone)).conversations[0].id, text: "still here" })) === "ALLOWED" && await pc.until("still here"));
+  }
 
   sh(`pm grant ${TEST_APP} android.permission.ACCESS_FINE_LOCATION`);
   const began = Date.now();
