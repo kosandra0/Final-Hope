@@ -203,6 +203,29 @@ impl Storage {
         Ok(Self { connection })
     }
 
+    /// Writes a complete, consistent copy of the database to a new file.
+    pub fn export_to(&self, path: &Path) -> Result<(), StorageError> {
+        let path = path.to_str().ok_or(StorageError::Damaged)?;
+        self.connection.execute("VACUUM INTO ?1", [path])?;
+        Ok(())
+    }
+
+    /// Replaces this database with the one in `path`, which is checked and
+    /// brought to the current version first. Only for an empty device.
+    pub fn restore_from(&mut self, path: &Path) -> Result<(), StorageError> {
+        if self.profile()?.is_some() {
+            return Err(StorageError::ProfileExists);
+        }
+        let copy = Self::open(path)?;
+        if copy.profile()?.is_none() {
+            return Err(StorageError::NoProfile);
+        }
+        drop(copy);
+        self.connection
+            .restore(rusqlite::MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
+        Ok(())
+    }
+
     /// Runs `work` so that either all of its changes are saved or none are.
     /// Inside another call it joins that one, whose `work` must then pass any
     /// error on. Each outer call waits for the disk, which is slow on phones.

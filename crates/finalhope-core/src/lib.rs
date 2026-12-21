@@ -1,5 +1,6 @@
 //! Application services shared by the desktop and Android apps.
 
+mod backup;
 mod code;
 pub mod console;
 mod files;
@@ -35,6 +36,7 @@ use finalhope_protocol::Id;
 use finalhope_storage::{ProfileRow, Storage, StorageError};
 use finalhope_username::{Username, UsernameError};
 use serde::Serialize;
+use zeroize::Zeroizing;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REDUCED_MOTION: &str = "reduced_motion";
@@ -116,6 +118,18 @@ pub enum CoreError {
     OwnCode,
     #[error("no device answered at that address")]
     NoAnswer,
+    #[error("the passphrase is too short")]
+    BackupPassphraseShort,
+    #[error("no secure random numbers for the backup")]
+    BackupRandomness,
+    #[error("wrong passphrase, or the backup was changed")]
+    BackupWrong,
+    #[error("the backup is damaged")]
+    BackupDamaged,
+    #[error("this is not a FINAL-HOPE backup")]
+    BackupNotOne,
+    #[error("the backup was made by a newer version")]
+    BackupNewer,
 }
 
 impl CoreError {
@@ -161,6 +175,12 @@ impl CoreError {
             Self::LanUnavailable => "lan_unavailable",
             Self::BadAddress => "address_invalid",
             Self::NoAnswer => "address_no_answer",
+            Self::BackupPassphraseShort => "backup_passphrase_short",
+            Self::BackupRandomness => "secure_random_unavailable",
+            Self::BackupWrong => "backup_wrong",
+            Self::BackupDamaged => "backup_damaged",
+            Self::BackupNotOne => "backup_not_one",
+            Self::BackupNewer => "backup_newer",
             Self::BadCode => "code_invalid",
             Self::OwnCode => "code_own",
         }
@@ -278,6 +298,60 @@ impl Core {
         };
         self.unlocked = Some(Unlocked::new(identity));
         Ok(())
+    }
+
+    /// The identity key and a copy of the database, sealed with the passphrase.
+    pub fn export_backup(&self, passphrase: &str) -> Result<Vec<u8>, CoreError> {
+        let unlocked = self.unlocked.as_ref().ok_or(CoreError::NotReady)?;
+        let copy = self.scratch("backup-export.tmp")?;
+        self.storage.export_to(&copy)?;
+        let database = fs::read(&copy).map(Zeroizing::new);
+        let _ = fs::remove_file(&copy);
+        let database = database.map_err(|_| CoreError::DataFolder)?;
+        backup::seal(passphrase, &unlocked.identity.secret(), &database)
+    }
+
+    /// Restores a backup on a device that has no identity yet. Nothing changes
+    /// unless the passphrase is right and the copy is whole and fits its key.
+    pub fn restore_backup(&mut self, file: &[u8], passphrase: &str) -> Result<(), CoreError> {
+        if self.session != Session::NeedsProfile || self.keys.load()?.is_some() {
+            return Err(StorageError::ProfileExists.into());
+        }
+        let opened = backup::open(passphrase, file)?;
+        let identity = Identity::from_seed(&opened.seed);
+        let copy = self.scratch("backup-restore.tmp")?;
+        let restored = (|| {
+            fs::write(&copy, opened.database.as_slice()).map_err(|_| CoreError::DataFolder)?;
+            let row = Storage::open(&copy)
+                .and_then(|storage| storage.profile())
+                .map_err(|_| CoreError::BackupDamaged)?
+                .ok_or(CoreError::BackupDamaged)?;
+            if row.public_key != identity.public_key().as_bytes()[..] {
+                return Err(CoreError::BackupDamaged);
+            }
+            self.keys.import(&opened.seed)?;
+            self.storage.restore_from(&copy)?;
+            Ok(row)
+        })();
+        for leftover in [copy.clone(), copy.with_extension("tmp-wal"), copy.with_extension("tmp-shm")] {
+            let _ = fs::remove_file(leftover);
+        }
+        let row = restored?;
+        self.session = Session::Ready {
+            profile: profile(&row, &identity),
+        };
+        self.unlocked = Some(Unlocked::new(identity));
+        self.open_files()
+    }
+
+    /// A fresh path for a temporary file in the data folder.
+    fn scratch(&self, name: &str) -> Result<PathBuf, CoreError> {
+        let path = self.files.with_file_name(name);
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(path),
+            Err(_) => Err(CoreError::DataFolder),
+        }
     }
 
     /// Changes the label only. The identity stays the same.

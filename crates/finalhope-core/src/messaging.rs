@@ -1506,6 +1506,45 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_restores_identity_and_messages_on_an_empty_device_only() {
+        const WORDS: &str = "river lamp seven doors";
+        let (_a, alice, _) = device("alice");
+        let (_b, bobby, bobby_peer) = device("bobby");
+        alice.add_contact(&bobby_peer).unwrap();
+        alice.queue_text(&bobby_peer.key, "kept in the backup").unwrap();
+        let file = alice.export_backup(WORDS).unwrap();
+        assert!(matches!(alice.export_backup("too short"), Err(CoreError::BackupPassphraseShort)));
+
+        let empty = tempfile::tempdir().unwrap();
+        let mut fresh = Core::open(empty.path(), Box::new(Plain)).unwrap();
+        assert!(matches!(fresh.restore_backup(&file, "river lamp seven doorz"), Err(CoreError::BackupWrong)));
+        let mut cut = file.clone();
+        cut.truncate(file.len() - 1);
+        assert!(fresh.restore_backup(&cut, WORDS).is_err());
+        assert_eq!(*fresh.session(), Session::NeedsProfile, "refusals change nothing");
+        assert!(std::fs::read_dir(empty.path()).unwrap().all(|entry| {
+            let name = entry.unwrap().file_name();
+            name != "identity.key" && !name.to_string_lossy().contains("backup")
+        }));
+
+        fresh.restore_backup(&file, WORDS).unwrap();
+        assert_eq!(fresh.our_key().unwrap(), alice.our_key().unwrap());
+        let Session::Ready { profile } = fresh.session() else { panic!("not ready") };
+        assert_eq!(profile.username, "alice");
+        let kept = fresh.messages(&bobby_peer.key, 10).unwrap();
+        assert!(kept.iter().any(|message| message.text == "kept in the backup"));
+        drop(fresh);
+        let reopened = Core::open(empty.path(), Box::new(Plain)).unwrap();
+        assert!(matches!(reopened.session(), Session::Ready { .. }), "it stays after a restart");
+
+        let (_c, mut carol, _) = device("carol");
+        let before = carol.our_key().unwrap();
+        assert!(carol.restore_backup(&file, WORDS).is_err(), "never over an identity");
+        assert_eq!(carol.our_key().unwrap(), before);
+        assert_ne!(before, alice.our_key().unwrap());
+    }
+
+    #[test]
     fn a_receipt_is_repeated_only_when_it_may_be_lost() {
         let (_a, alice, alice_peer) = device("alice");
         let (_b, bobby, bobby_peer) = device("bobby");

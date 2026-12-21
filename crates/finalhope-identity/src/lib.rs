@@ -163,10 +163,18 @@ impl KeyStore {
 
     /// Creates the identity. Never replaces an existing key.
     pub fn create(&self) -> Result<Identity, IdentityError> {
+        self.keep(Identity::generate()?)
+    }
+
+    /// Keeps an identity restored from a backup. Never replaces an existing key.
+    pub fn import(&self, seed: &[u8; 32]) -> Result<Identity, IdentityError> {
+        self.keep(Identity::from_seed(seed))
+    }
+
+    fn keep(&self, identity: Identity) -> Result<Identity, IdentityError> {
         if self.path.try_exists()? {
             return Err(IdentityError::AlreadyExists);
         }
-        let identity = Identity::generate()?;
         let sealed = self
             .protector
             .protect(Zeroizing::new(identity.0.to_bytes()).as_slice())?;
