@@ -36,8 +36,8 @@ devices over Bluetooth or local Wi-Fi, and anywhere over an internet connection.
 
 | | Needs | File |
 |---|---|---|
-| Windows | Windows 10 or 11, 64-bit | `FINAL-HOPE_1.3.0_x64-setup.exe` |
-| Android | Android 7 or newer, 32-bit or 64-bit | `FINAL-HOPE_1.3.0.apk` |
+| Windows | Windows 10 or 11, 64-bit | `FINAL-HOPE_1.3.1_x64-setup.exe` |
+| Android | Android 7 or newer, 32-bit or 64-bit | `FINAL-HOPE_1.3.1.apk` |
 
 Compare the file's SHA-256 with the one on the release page before you install it. The Windows installer has no publisher
 certificate, so Windows may warn about it. The Android app does not come from the Play Store, so Play Protect may offer to

@@ -6,6 +6,10 @@ export function Faraway({ snapshot, onChange }: { snapshot: Snapshot; onChange: 
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string>();
+  const [name, setName] = useState("");
+  const [found, setFound] = useState<{ name: string; code: string }>();
+  const [finding, setFinding] = useState(false);
+  const [findError, setFindError] = useState<string>();
   const own = snapshot.code ?? "";
 
   async function copy() {
@@ -37,6 +41,30 @@ export function Faraway({ snapshot, onChange }: { snapshot: Snapshot; onChange: 
       setCode("");
     } catch (reason) {
       setError(errorMessage(reason));
+    }
+  }
+
+  async function find() {
+    setFindError(undefined);
+    setFound(undefined);
+    setFinding(true);
+    try {
+      const wanted = name.trim();
+      setFound({ name: wanted, code: await api.findByName(wanted) });
+    } catch (reason) {
+      setFindError(errorMessage(reason));
+    }
+    setFinding(false);
+  }
+
+  async function addFound(code: string) {
+    setFindError(undefined);
+    try {
+      onChange(await api.addByCode(code));
+      setFound(undefined);
+      setName("");
+    } catch (reason) {
+      setFindError(errorMessage(reason));
     }
   }
 
@@ -75,6 +103,43 @@ export function Faraway({ snapshot, onChange }: { snapshot: Snapshot; onChange: 
         </div>
         <p className="error" role="alert">{error}</p>
       </form>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void find();
+        }}
+      >
+        <label htmlFor="their-name">Or find them by username</label>
+        <div className="code">
+          <input
+            id="their-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            aria-invalid={Boolean(findError)}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <button type="submit" disabled={finding || !name.trim()}>{finding ? "Looking…" : "Find"}</button>
+        </div>
+        <p className="muted">Works only for people who turned on "Let people find me by my username" in Settings.</p>
+        <p className="error" role="alert">{findError}</p>
+      </form>
+      {found && (
+        <div className="system-row update-ready" role="status">
+          <div>
+            <b>Found a code for {found.name}</b>
+            <p className="mono">{found.code}</p>
+            <p className="muted">
+              Anyone could have put a code under this name. Add it only if you expect this person, and compare the safety
+              numbers with them under Verify.
+            </p>
+          </div>
+          <button className="main" onClick={() => void addFound(found.code)}>
+            Add person
+          </button>
+        </div>
+      )}
       {snapshot.expected.length > 0 && (
         <>
           <h3>Waiting for them to come online</h3>

@@ -30,6 +30,7 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   shows_typing: true,
   shows_seen: true,
   notification_detail: "none",
+  findable_by_name: false,
   app_lock: null,
   app_lock_retry_at_ms: 0,
   keep_days: 0,
@@ -1147,4 +1148,52 @@ test("the app lock is turned on with a PIN typed twice and a warning read", asyn
   await userEvent.click(turnOn);
   expect(set).toEqual([{ current: null, pin: "135790" }]);
   expect(await screen.findByRole("button", { name: "Turn off app lock" })).toBeTruthy();
+});
+
+test("someone far away is found by username, shown with a warning, and added", async () => {
+  const added: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false, { internet: "on" }),
+    find_by_name: ({ name }) => {
+      if (name === "nobody") throw "name_not_found";
+      return "FH.found-code";
+    },
+    add_by_code: (args) => {
+      added.push(args);
+      return snapshot(ready, false, { internet: "on" });
+    },
+  });
+  render(<App />);
+  const field = await screen.findByLabelText("Or find them by username");
+  await userEvent.type(field, "nobody");
+  await userEvent.click(screen.getByRole("button", { name: "Find" }));
+  expect(await screen.findByText(/Nobody can be found by that username/)).toBeTruthy();
+  await userEvent.clear(field);
+  await userEvent.type(field, "bobby");
+  await userEvent.click(screen.getByRole("button", { name: "Find" }));
+  expect(await screen.findByText("Found a code for bobby")).toBeTruthy();
+  expect(screen.getByText(/Anyone could have put a code under this name/)).toBeTruthy();
+  const found = screen.getByText("Found a code for bobby").closest("div")!.parentElement!;
+  await userEvent.click(within(found).getByRole("button", { name: "Add person" }));
+  expect(added).toEqual([{ code: "FH.found-code" }]);
+  await vi.waitFor(() => expect(screen.queryByText("Found a code for bobby")).toBeNull());
+});
+
+test("being findable by username is off until chosen, with the warning", async () => {
+  const asked: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false),
+    set_findable_by_name: (args: unknown) => {
+      asked.push(args);
+      return snapshot(ready, false, { findable_by_name: true });
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Let people find me by my username" });
+  expect(box.checked).toBe(false);
+  expect(screen.getByText(/A username isn't proof/)).toBeTruthy();
+  await userEvent.click(box);
+  expect(asked).toEqual([{ enabled: true }]);
+  await vi.waitFor(() => expect(box.checked).toBe(true));
 });

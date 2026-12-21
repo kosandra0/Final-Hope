@@ -1800,3 +1800,44 @@ fn two_apps_talk_over_the_internet_with_only_a_code() {
         a.node.snapshot().unwrap().nearby.is_empty()
     });
 }
+
+#[test]
+fn nobody_is_findable_by_name_until_they_choose_it() {
+    let a = Device::new("alice");
+    assert!(!a.node.snapshot().unwrap().findable_by_name);
+    a.node.set_findable_by_name(true).unwrap();
+    assert!(a.node.snapshot().unwrap().findable_by_name);
+    a.node.set_internet(false).unwrap();
+    assert!(matches!(a.node.find_by_name("bobby"), Err(CoreError::InternetOff)));
+    assert!(matches!(a.node.find_by_name("1x"), Err(CoreError::Username(_))));
+}
+
+/// Needs the internet, so it only runs when asked for.
+#[test]
+#[ignore = "uses public servers"]
+fn a_findable_person_is_found_by_name_until_they_stop_it() {
+    // Names are shared with everyone on the lookup server, so each run uses a new one.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("t{}", nanos % 10u128.pow(18));
+    let (a, b) = (Device::new(&name), Device::new("bobby"));
+    a.node.set_internet(true).unwrap();
+    b.node.set_internet(true).unwrap();
+    assert!(matches!(b.node.find_by_name(&name), Err(CoreError::NameNotFound)));
+    a.node.set_findable_by_name(true).unwrap();
+    let code = a.node.snapshot().unwrap().code.unwrap();
+    let started = Instant::now();
+    while b.node.find_by_name(&name).ok().as_ref() != Some(&code) {
+        assert!(started.elapsed() < Duration::from_secs(60), "not found");
+        thread::sleep(Duration::from_secs(1));
+    }
+    assert!(matches!(a.node.find_by_name(&name), Err(CoreError::OwnCode)));
+    a.node.set_findable_by_name(false).unwrap();
+    let started = Instant::now();
+    while !matches!(b.node.find_by_name(&name), Err(CoreError::NameNotFound)) {
+        assert!(started.elapsed() < Duration::from_secs(60), "still found");
+        thread::sleep(Duration::from_secs(1));
+    }
+}

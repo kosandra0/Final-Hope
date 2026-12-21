@@ -27,3 +27,4 @@
 -keep class app.finalhope.messenger.BluetoothFinder { *; }
 -keep class app.finalhope.messenger.Locator { *; }
 -keep class app.finalhope.messenger.Saver { *; }
+-keep class app.finalhope.messenger.Updater { *; }

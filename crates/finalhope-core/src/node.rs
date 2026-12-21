@@ -21,10 +21,11 @@ use finalhope_identity::{KeyProtector, PublicKey};
 use finalhope_internet::Internet;
 use finalhope_lan::{Config, Lan};
 use finalhope_protocol::{Id, packet::Packet};
+use finalhope_username::Username;
 use serde::Serialize;
 
 use crate::{
-    AlertNote, Arrival, Conversation, Core, CoreError, Message, Session, VERSION, code,
+    AlertNote, Arrival, Conversation, Core, CoreError, Message, Session, VERSION, code, directory,
     console::{self, Output},
     files::{Checked, FileList, Getting, Picture, Stored, To, Upload},
     groups::{self, Group, GroupMessage, parse_group},
@@ -117,6 +118,8 @@ struct Shared {
     radio: OnceLock<Arc<dyn Radio>>,
     /// Held while Bluetooth is started or stopped, which can be slow.
     radio_turn: Mutex<()>,
+    /// Held while the public record of our name is written, so two writes never cross.
+    naming: Mutex<()>,
     on_change: Box<dyn Fn() + Send + Sync>,
     on_news: OnceLock<Box<dyn Fn(Arrival) + Send + Sync>>,
     /// Steps of recent connections, without names, for the console. Its own lock,
@@ -198,6 +201,8 @@ pub struct Snapshot {
     pub shows_seen: bool,
     /// One of `NOTE_DETAILS`.
     pub notification_detail: &'static str,
+    /// Others may find this person by username over the internet.
+    pub findable_by_name: bool,
     /// The number of digits of the app lock's PIN, if there is one.
     pub app_lock: Option<u8>,
     /// After too many wrong PINs: when the next try may come. 0 means now.
@@ -251,6 +256,7 @@ impl Node {
             upload: Mutex::new(None),
             radio: OnceLock::new(),
             radio_turn: Mutex::new(()),
+            naming: Mutex::new(()),
             on_change: Box::new(on_change),
             on_news: OnceLock::new(),
             steps: Mutex::new(VecDeque::new()),
@@ -270,6 +276,8 @@ impl Node {
                 if matches!(changed, Ok(true)) {
                     node.changed();
                 }
+                // Lookup servers forget records that are not written again.
+                node.update_name_record();
             }
         });
         Ok(node)
@@ -311,6 +319,7 @@ impl Node {
             shows_typing: state.core.shows_typing()?,
             shows_seen: state.core.shows_seen()?,
             notification_detail: state.core.notification_detail()?,
+            findable_by_name: state.core.findable_by_name()?,
             app_lock: state.core.app_lock_digits()?,
             app_lock_retry_at_ms: state.core.app_lock_retry_at_ms()?,
             waiting: state.core.unfinished_states()?.len(),
@@ -368,7 +377,82 @@ impl Node {
         state.core.rename(username)?;
         // Linked devices learn the new name when they connect again.
         state.close_all();
+        drop(state);
+        self.spawn_name_record();
         Ok(())
+    }
+
+    pub fn set_findable_by_name(&self, findable: bool) -> Result<(), CoreError> {
+        self.state().core.set_findable_by_name(findable)?;
+        self.changed();
+        self.spawn_name_record();
+        Ok(())
+    }
+
+    /// The contact code that the person with this username has made findable.
+    /// Waits for the lookup server, so never call it while holding the state.
+    pub fn find_by_name(&self, name: &str) -> Result<String, CoreError> {
+        let name = Username::parse(name).map_err(CoreError::Username)?;
+        let (records, ours) = {
+            let state = self.state();
+            let internet = state.internet.as_ref().ok_or(CoreError::InternetOff)?;
+            let records = internet.records().map_err(|_| CoreError::LookupFailed)?;
+            (records, state.core.our_key()?)
+        };
+        let text = records
+            .read(&directory::key(&name))
+            .map_err(|_| CoreError::LookupFailed)?
+            .ok_or(CoreError::NameNotFound)?;
+        let key = code::read(&text).ok_or(CoreError::NameNotFound)?;
+        if key == ours {
+            return Err(CoreError::OwnCode);
+        }
+        Ok(code::write(&key))
+    }
+
+    fn spawn_name_record(&self) {
+        let node = Arc::downgrade(&self.0);
+        thread::spawn(move || {
+            if let Some(shared) = node.upgrade() {
+                Self(shared).update_name_record();
+            }
+        });
+    }
+
+    /// Writes our code under our name while that is allowed, and empties the
+    /// record of a name that is no longer ours or no longer findable.
+    fn update_name_record(&self) {
+        let _one_at_a_time = self.0.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        let (records, wanted, listed) = {
+            let state = self.state();
+            let Some(records) = state.internet.as_ref().and_then(|internet| internet.records().ok())
+            else {
+                return;
+            };
+            let wanted = match (state.core.session(), state.core.findable_by_name(), state.core.our_key()) {
+                (Session::Ready { profile }, Ok(true), Ok(key)) => Some((profile.username.clone(), code::write(&key))),
+                _ => None,
+            };
+            let Ok(listed) = state.core.listed_name() else {
+                return;
+            };
+            (records, wanted, listed)
+        };
+        let record = |name: &str, text: Option<&str>| {
+            let name = Username::parse(name).ok()?;
+            records.publish(&directory::seed(&name), text).ok()
+        };
+        if let Some(old) = listed.filter(|old| wanted.as_ref().is_none_or(|(name, _)| name != old)) {
+            if record(&old, None).is_none() {
+                return;
+            }
+            let _ = self.state().core.set_listed_name(None);
+        }
+        if let Some((name, text)) = wanted
+            && record(&name, Some(&text)).is_some()
+        {
+            let _ = self.state().core.set_listed_name(Some(&name));
+        }
     }
 
     pub fn set_reduced_motion(&self, enabled: bool) -> Result<(), CoreError> {
@@ -493,6 +577,10 @@ impl Node {
             );
             state.internet_failed = started.is_err();
             state.internet = started.ok();
+            if state.internet.is_some() {
+                drop(state);
+                self.spawn_name_record();
+            }
         }
         Ok(())
     }

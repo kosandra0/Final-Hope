@@ -27,6 +27,8 @@
     "allow-fix-bluetooth",
     "allow-set-internet",
     "allow-add-by-code",
+    "allow-set-findable-by-name",
+    "allow-find-by-name",
     "allow-stop-expecting",
     "allow-connect-to",
     "allow-add-contact",

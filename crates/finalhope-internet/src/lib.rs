@@ -19,6 +19,7 @@ use std::{
 
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey, Watcher,
+    address_lookup::{EndpointInfo, N0_DNS_PKARR_RELAY_PROD, PkarrRelayClient, UserData},
     endpoint::{Connection, RecvStream, SendStream, presets},
 };
 use tokio::{runtime::Runtime, time::timeout};
@@ -222,6 +223,85 @@ impl Internet {
     /// Whether others can reach this device through the internet now.
     pub fn is_online(&self) -> bool {
         self.shared.online.load(Ordering::Relaxed)
+    }
+    /// Public records on iroh's lookup server, usable after the link is stopped.
+    pub fn records(&self) -> io::Result<Records> {
+        let endpoint = &self.shared.endpoint;
+        let dns = endpoint.dns_resolver().map_err(io::Error::other)?.clone();
+        let relay = N0_DNS_PKARR_RELAY_PROD.parse().map_err(io::Error::other)?;
+        Ok(Records {
+            runtime: Arc::clone(&self.shared.runtime),
+            client: PkarrRelayClient::new(relay, endpoint.tls_config().clone(), dns),
+        })
+    }
+}
+
+/// The server answers 404 for a key it has no record for.
+fn not_found(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| {
+        matches!(
+            error.downcast_ref::<iroh::address_lookup::PkarrError>(),
+            Some(iroh::address_lookup::PkarrError::HttpRequest { status, .. }) if status.as_u16() == 404
+        )
+    })
+}
+
+const RECORD_WAIT: Duration = Duration::from_secs(15);
+const RECORD_TTL: u32 = 300;
+
+/// Short public texts, each signed by a key made from a seed. Anyone who knows
+/// the seed can replace the text, so a record is never proof of who wrote it.
+#[derive(Clone)]
+pub struct Records {
+    runtime: Arc<Engine>,
+    client: PkarrRelayClient,
+}
+
+impl Records {
+    /// The key under which the record of `seed` is found.
+    pub fn key(seed: &Zeroizing<[u8; 32]>) -> Key {
+        *SecretKey::from_bytes(seed).public().as_bytes()
+    }
+
+    /// Replaces the record of `seed`; `None` leaves it empty.
+    pub fn publish(&self, seed: &Zeroizing<[u8; 32]>, text: Option<&str>) -> io::Result<()> {
+        let secret = SecretKey::from_bytes(seed);
+        let data = text
+            .map(str::parse::<UserData>)
+            .transpose()
+            .map_err(io::Error::other)?;
+        let packet = EndpointInfo::new(secret.public())
+            .with_user_data(data)
+            .to_pkarr_signed_packet(&secret, RECORD_TTL)
+            .map_err(io::Error::other)?;
+        let client = self.client.clone();
+        self.wait(async move { client.publish(&packet).await.map_err(io::Error::other) })
+    }
+
+    /// The text of the record under `key`; `None` when there is none.
+    pub fn read(&self, key: &Key) -> io::Result<Option<String>> {
+        let id = EndpointId::from_bytes(key).map_err(io::Error::other)?;
+        let client = self.client.clone();
+        self.wait(async move {
+            match client.resolve(id).await {
+                Ok(packet) => Ok(EndpointInfo::from_pkarr_signed_packet(&packet)
+                    .ok()
+                    .and_then(|info| info.user_data().map(ToString::to_string))),
+                Err(error) if not_found(&error) => Ok(None),
+                Err(error) => Err(io::Error::other(error)),
+            }
+        })
+    }
+
+    fn wait<T: Send>(&self, work: impl Future<Output = io::Result<T>> + Send) -> io::Result<T> {
+        // The app calls this from a runtime of its own, where waiting is not allowed.
+        thread::scope(|scope| {
+            scope
+                .spawn(|| self.runtime.block_on(async { timeout(RECORD_WAIT, work).await }))
+                .join()
+        })
+        .map_err(|_| io::Error::other("the lookup stopped"))?
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no answer from the lookup server"))?
     }
 }
 
@@ -432,6 +512,26 @@ mod tests {
             Arc::new(|| {}),
         )
         .unwrap()
+    }
+
+    #[test]
+    #[ignore = "uses public servers"]
+    fn records_are_written_read_and_emptied() {
+        let internet = start(31, Vec::new(), false, |_| {});
+        let records = internet.records().unwrap();
+        // A seed nobody else uses: the time in nanoseconds, spread over the bytes.
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_le_bytes();
+        let seed = Zeroizing::new(std::array::from_fn(|at| time[at % 16] ^ (at as u8)));
+        let key = Records::key(&seed);
+        assert_eq!(records.read(&key).unwrap(), None);
+        records.publish(&seed, Some("FH.test")).unwrap();
+        assert_eq!(records.read(&key).unwrap().as_deref(), Some("FH.test"));
+        records.publish(&seed, None).unwrap();
+        assert_eq!(records.read(&key).unwrap(), None);
     }
 
     fn echo(mut stream: Stream) {

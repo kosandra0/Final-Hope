@@ -117,6 +117,8 @@ export type Snapshot = {
   shows_seen: boolean;
   /** What notifications show: only that a message came, also who sent it, or also what it says. */
   notification_detail: NoteDetail;
+  /** Others may find this person by username over the internet. Off unless chosen. */
+  findable_by_name: boolean;
   /** The number of digits of the app lock's PIN, if the app is locked with one. */
   app_lock: 4 | 6 | null;
   /** After too many wrong PINs: when the next try may come. 0 means now. */
@@ -185,6 +187,9 @@ export const api = {
   installUpdate: (file: UpdateFile) => invoke<void>("install_update", { file }),
   setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
   addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
+  setFindableByName: (enabled: boolean) => invoke<Snapshot>("set_findable_by_name", { enabled }),
+  /** The code someone made findable under this username. Can take up to 15 seconds. */
+  findByName: (name: string) => invoke<string>("find_by_name", { name }),
   stopExpecting: (id: string) => invoke<Snapshot>("stop_expecting", { id }),
   connectTo: (address: string) => invoke<Snapshot>("connect_to", { address }),
   addContact: (id: string) => invoke<Snapshot>("add_contact", { id }),
@@ -277,6 +282,9 @@ const MESSAGES: Record<string, string> = {
   address_no_answer: "Nothing answered at that address.",
   code_invalid: "That isn't a complete FINAL-HOPE code. Copy the whole code, which starts with FH.",
   code_own: "That is your own code. Enter the other person's code.",
+  name_not_found: "Nobody can be found by that username. They may not have allowed it, or their device has not been online since.",
+  internet_off: "Turn on the internet connection first.",
+  lookup_failed: "The lookup server didn't answer. Check the internet connection and try again.",
   profile_exists: "This device already has a profile.",
 };
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (2026-12-21)
+
+- New: find someone far away by their exact username (Dashboard > Add someone far away), if they turned on Settings > "Let people find me by my username". It is off by default. A username isn't proof: the app says so and points to the safety numbers
+- Fixed: on Android, the Install button under Settings > Updates did nothing in 1.2.0 and 1.3.0 (and showed a wrong message about the database). Install 1.3.1 once from the website; later updates install from the app
+
 ## 1.3.0 (2026-12-21)
 
 - New: answer a message: swipe it sideways, or choose Reply. The answer shows the message it answers; tap that to jump to it

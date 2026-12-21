@@ -632,6 +632,26 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           notify at all.
         </p>
       </section>
+      <section aria-labelledby="findable">
+        <h2 id="findable">Finding you by username</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.findable_by_name}
+            onChange={(event) => {
+              setError(undefined);
+              api.setFindableByName(event.target.checked).then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Let people find me by my username
+        </label>
+        <p className="muted">
+          Your code is then kept on a public lookup server under your username, so people far away can add you without
+          asking for your code. A username isn't proof: anyone who knows yours could replace that entry with their own
+          device and pretend to be you to people who search for it. They still couldn't read your messages, and the safety
+          numbers under Verify would show the difference. Turning this off empties the entry.
+        </p>
+      </section>
       <AppLockSettings snapshot={props.snapshot} onChange={props.onChange} />
       <section aria-labelledby="seen">
         <h2 id="seen">Seen</h2>

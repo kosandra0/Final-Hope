@@ -2,6 +2,7 @@
 
 mod backup;
 mod code;
+mod directory;
 pub mod console;
 mod files;
 mod groups;
@@ -52,6 +53,9 @@ const KEEP_DAYS: &str = "keep_days";
 const HIDE_TYPING: &str = "hide_typing";
 const HIDE_SEEN: &str = "hide_seen";
 const NOTE_DETAIL: &str = "note_detail";
+const FINDABLE: &str = "findable_by_name";
+/// The name whose public record holds our code, until that record is emptied.
+const NAME_LISTED: &str = "name_listed";
 /// What notifications may show: nothing but that a message came, who sent it, or also what it says.
 pub const NOTE_DETAILS: [&str; 3] = ["none", "name", "all"];
 /// Followed by the ID of a contact or group.
@@ -131,6 +135,12 @@ pub enum CoreError {
     OwnCode,
     #[error("no device answered at that address")]
     NoAnswer,
+    #[error("nobody can be found by that username")]
+    NameNotFound,
+    #[error("the internet is off")]
+    InternetOff,
+    #[error("the lookup server did not answer")]
+    LookupFailed,
     #[error("the passphrase is too short")]
     BackupPassphraseShort,
     #[error("no secure random numbers for the backup")]
@@ -192,6 +202,9 @@ impl CoreError {
             Self::LanUnavailable => "lan_unavailable",
             Self::BadAddress => "address_invalid",
             Self::NoAnswer => "address_no_answer",
+            Self::NameNotFound => "name_not_found",
+            Self::InternetOff => "internet_off",
+            Self::LookupFailed => "lookup_failed",
             Self::BackupPassphraseShort => "backup_passphrase_short",
             Self::BackupRandomness => "secure_random_unavailable",
             Self::BackupWrong => "backup_wrong",
@@ -512,6 +525,23 @@ impl Core {
             return Err(CoreError::NotAllowed);
         }
         Ok(self.storage.set_setting(NOTE_DETAIL, detail)?)
+    }
+
+    /// Whether others may find this person by username over the internet. Off unless chosen.
+    pub fn findable_by_name(&self) -> Result<bool, CoreError> {
+        self.is_on(FINDABLE)
+    }
+
+    pub fn set_findable_by_name(&self, findable: bool) -> Result<(), CoreError> {
+        self.turn(FINDABLE, findable)
+    }
+
+    pub fn listed_name(&self) -> Result<Option<String>, CoreError> {
+        Ok(self.storage.setting(NAME_LISTED)?.filter(|name| !name.is_empty()))
+    }
+
+    pub fn set_listed_name(&self, name: Option<&str>) -> Result<(), CoreError> {
+        Ok(self.storage.set_setting(NAME_LISTED, name.unwrap_or(""))?)
     }
 
     /// Tell contacts when we saw their messages.

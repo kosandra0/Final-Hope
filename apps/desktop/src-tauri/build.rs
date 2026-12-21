@@ -24,6 +24,8 @@ fn main() {
         "fix_bluetooth",
         "set_internet",
         "add_by_code",
+        "set_findable_by_name",
+        "find_by_name",
         "stop_expecting",
         "connect_to",
         "add_contact",

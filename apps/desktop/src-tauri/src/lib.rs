@@ -461,6 +461,17 @@ fn add_by_code(state: State<'_, AppState>, code: String) -> Result<Snapshot, Cod
 }
 
 #[tauri::command(async)]
+fn set_findable_by_name(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_findable_by_name(enabled))
+}
+
+/// The contact code found under a username. Waits for the lookup server.
+#[tauri::command(async)]
+fn find_by_name(state: State<'_, AppState>, name: String) -> Result<String, Code> {
+    state.with(|node| node.find_by_name(&name))
+}
+
+#[tauri::command(async)]
 fn stop_expecting(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
     state.change(|node| node.stop_expecting(&id))
 }
@@ -768,6 +779,8 @@ pub fn run() {
             fix_bluetooth,
             set_internet,
             add_by_code,
+            set_findable_by_name,
+            find_by_name,
             stop_expecting,
             connect_to,
             add_contact,
@@ -845,5 +858,31 @@ fn follow_activity(app: &AppHandle, event: &tauri::RunEvent) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Release builds shrink the Kotlin code and drop classes that only Rust
+    /// calls. Without a keep rule such a call fails only in the released app.
+    #[test]
+    fn every_kotlin_class_rust_calls_is_kept_in_release_builds() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let rules = std::fs::read_to_string(root.join("gen/android/app/proguard-rules.pro")).unwrap();
+        let mut called = Vec::new();
+        for entry in std::fs::read_dir(root.join("src")).unwrap() {
+            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            for part in source.split("with_class(\"").skip(1).chain(source.split("=> \"").skip(1)) {
+                let name: String = part.chars().take_while(char::is_ascii_alphanumeric).collect();
+                if part[name.len()..].starts_with('"') && name.starts_with(char::is_uppercase) {
+                    called.push(name);
+                }
+            }
+        }
+        assert!(called.iter().any(|name| name == "Updater"), "{called:?}");
+        for name in called {
+            let rule = format!("-keep class app.finalhope.messenger.{name} {{ *; }}");
+            assert!(rules.contains(&rule), "no keep rule for {name}");
+        }
     }
 }
