@@ -78,10 +78,22 @@ pub enum News {
     Alert,
 }
 
+/// What a notification about something that arrived may say. `from` and
+/// `text` are there only if the person chose to show them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub news: News,
+    pub from: Option<String>,
+    pub text: Option<String>,
+}
+
+/// How much of a message a notification shows.
+const NOTE_CHARS: usize = 200;
+
 /// What handling one envelope led to.
 pub(crate) struct Received {
     pub replies: Vec<Packet>,
-    pub news: Option<News>,
+    pub arrival: Option<Arrival>,
     /// People to whom something can go now.
     pub pump: Vec<PublicKey>,
     /// We carry this now. The device that brought it has it already.
@@ -92,7 +104,7 @@ impl From<Vec<Packet>> for Received {
     fn from(replies: Vec<Packet>) -> Self {
         Self {
             replies,
-            news: None,
+            arrival: None,
             pump: Vec::new(),
             carried: None,
         }
@@ -1129,7 +1141,7 @@ impl Core {
         }
         Ok(Received {
             replies: vec![Packet::Accepted(id)],
-            news: None,
+            arrival: None,
             pump: vec![recipient],
             carried: Some(id),
         })
@@ -1457,6 +1469,10 @@ impl Core {
                 Some(News::Message) if self.is_muted(chat)? => None,
                 news => news,
             };
+            let arrival = match news {
+                Some(news) => Some(self.arrival(news, peer, &draft, &plain)?),
+                None => None,
+            };
             let place = message_place(contact, false, &id);
             self.storage.add_message(&MessageRow {
                 contact: contact.to_vec(),
@@ -1484,15 +1500,15 @@ impl Core {
                 seen_at_ms: None,
             })?;
             self.storage.set_ack_pending(contact, &id)?;
-            Ok(Some((self.acknowledge(peer, &id)?.1, news, pump)))
+            Ok(Some((self.acknowledge(peer, &id)?.1, arrival, pump)))
         });
         if noted {
             self.tidy_files()?;
         }
         match stored {
-            Ok(Some((receipt, news, pump))) => Ok(Received {
+            Ok(Some((receipt, arrival, pump))) => Ok(Received {
                 replies: vec![Packet::Accepted(id), receipt],
-                news,
+                arrival,
                 pump,
                 carried: None,
             }),
@@ -1505,6 +1521,34 @@ impl Core {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// What a notification about a new message may say, by the person's choice.
+    fn arrival(&self, news: News, peer: &Peer, draft: &Draft, plain: &[u8]) -> Result<Arrival, CoreError> {
+        let detail = self.notification_detail()?;
+        let text = (detail == "all").then(|| {
+            let words = if draft.place {
+                "Shared a place".into()
+            } else if draft.file.is_some() {
+                "Sent a file".into()
+            } else if draft.group.is_some() {
+                match Content::decode(plain) {
+                    Some(Content::GroupText { text, .. }) => text,
+                    _ => "Wrote in a group".into(),
+                }
+            } else {
+                String::from_utf8_lossy(plain).into_owned()
+            };
+            match words.trim() {
+                "" if draft.alert.is_some() => "Emergency alert".into(),
+                words => words.chars().take(NOTE_CHARS).collect(),
+            }
+        });
+        Ok(Arrival {
+            news,
+            from: (detail != "none").then(|| peer.username.clone()),
+            text,
+        })
     }
 
     fn receive_ack(&self, peer: &Peer, body: &Body) -> Result<Vec<Packet>, CoreError> {
@@ -1709,6 +1753,37 @@ mod tests {
     }
 
     #[test]
+    fn a_notification_says_only_as_much_as_the_person_allows() {
+        let mut said = Vec::new();
+        for detail in ["none", "name", "all"] {
+            let (_a, alice, alice_peer) = device("alice");
+            let (_b, bobby, bobby_peer) = device("bobby");
+            bobby.set_notification_detail(detail).unwrap();
+            assert_eq!(bobby.notification_detail().unwrap(), detail);
+            alice.add_contact(&bobby_peer).unwrap();
+            alice.queue_text(&bobby_peer.key, "meet at five", None).unwrap();
+            let sent = alice.outbox(&bobby_peer).unwrap();
+            let [Packet::Envelope(text)] = sent.as_slice() else {
+                panic!("expected one message");
+            };
+            let arrival = bobby.receive(&alice_peer, text).unwrap().arrival.unwrap();
+            assert_eq!(arrival.news, News::Message);
+            said.push((arrival.from, arrival.text));
+        }
+        assert_eq!(
+            said,
+            [
+                (None, None),
+                (Some("alice".into()), None),
+                (Some("alice".into()), Some("meet at five".into())),
+            ]
+        );
+        let (_c, carol, _) = device("carol");
+        assert_eq!(carol.notification_detail().unwrap(), "none", "hidden unless chosen");
+        assert!(carol.set_notification_detail("everything").is_err());
+    }
+
+    #[test]
     fn a_receipt_is_repeated_only_when_it_may_be_lost() {
         let (_a, alice, alice_peer) = device("alice");
         let (_b, bobby, bobby_peer) = device("bobby");
@@ -1719,10 +1794,10 @@ mod tests {
             panic!("expected one message");
         };
         let received = bobby.receive(&alice_peer, text).unwrap();
-        assert_eq!(received.news, Some(News::Message));
+        assert_eq!(received.arrival.map(|arrival| arrival.news), Some(News::Message));
         bobby.delete_messages(&alice_peer.key).unwrap();
         let repeat = bobby.receive(&alice_peer, text).unwrap();
-        assert_eq!(repeat.news, None);
+        assert!(repeat.arrival.is_none());
         assert!(bobby.messages(&alice_peer.key, 1).unwrap().is_empty());
         let replies = received.replies;
         let [Packet::Accepted(_), Packet::Envelope(receipt)] = replies.as_slice() else {

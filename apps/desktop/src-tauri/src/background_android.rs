@@ -36,13 +36,22 @@ pub fn is_running() -> bool {
     *RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn arrived(alert: bool) {
+/// `from` and `text` are given only if the person chose to show them.
+pub fn arrived(alert: bool, from: Option<&str>, text: Option<&str>) {
     let _ = with_class("Background", |env, context, class| {
+        let from: jni::objects::JObject = match from {
+            Some(from) => env.new_string(from)?.into(),
+            None => jni::objects::JObject::null(),
+        };
+        let text: jni::objects::JObject = match text {
+            Some(text) => env.new_string(text)?.into(),
+            None => jni::objects::JObject::null(),
+        };
         env.call_static_method(
             class,
             "arrived",
-            "(Landroid/content/Context;Z)V",
-            &[JValue::Object(context), JValue::Bool(alert.into())],
+            "(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;)V",
+            &[JValue::Object(context), JValue::Bool(alert.into()), JValue::Object(&from), JValue::Object(&text)],
         )?
         .v()
     });

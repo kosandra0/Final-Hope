@@ -15,7 +15,7 @@ pub use files::{
     safe_name,
 };
 pub use groups::{Copy, Group, GroupMember, GroupMessage};
-pub use messaging::{AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
+pub use messaging::{Arrival, AlertNote, Conversation, MAX_TEXT_CHARS, Message, News, SharedPlace};
 pub use node::{BluetoothState, Expected, InternetState, LanState, Nearby, Node, Route, Snapshot};
 pub use search::Found;
 
@@ -50,6 +50,9 @@ const RELAY: &str = "relay";
 const KEEP_DAYS: &str = "keep_days";
 const HIDE_TYPING: &str = "hide_typing";
 const HIDE_SEEN: &str = "hide_seen";
+const NOTE_DETAIL: &str = "note_detail";
+/// What notifications may show: nothing but that a message came, who sent it, or also what it says.
+pub const NOTE_DETAILS: [&str; 3] = ["none", "name", "all"];
 /// Followed by the ID of a contact or group.
 const MUTED: &str = "muted/";
 
@@ -483,6 +486,22 @@ impl Core {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.turn(HIDE_TYPING, !shown)
+    }
+
+    /// How much notifications show: one of `NOTE_DETAILS`. Nothing but "a message came" unless chosen.
+    pub fn notification_detail(&self) -> Result<&'static str, CoreError> {
+        let chosen = self.storage.setting(NOTE_DETAIL)?;
+        Ok(NOTE_DETAILS
+            .into_iter()
+            .find(|detail| chosen.as_deref() == Some(*detail))
+            .unwrap_or("none"))
+    }
+
+    pub fn set_notification_detail(&self, detail: &str) -> Result<(), CoreError> {
+        if !NOTE_DETAILS.contains(&detail) {
+            return Err(CoreError::NotAllowed);
+        }
+        Ok(self.storage.set_setting(NOTE_DETAIL, detail)?)
     }
 
     /// Tell contacts when we saw their messages.

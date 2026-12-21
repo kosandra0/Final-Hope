@@ -70,6 +70,30 @@ fn draw_attention(app: &AppHandle, news: News) {
     }
 }
 
+/// A Windows notification about what arrived, unless the window is in front. It names the
+/// sender and shows the text only if the person chose that in Settings.
+#[cfg(windows)]
+fn announce(app: &AppHandle, arrival: &finalhope_core::Arrival) {
+    use tauri_plugin_notification::NotificationExt;
+    draw_attention(app, arrival.news);
+    let in_front = app
+        .get_webview_window("main")
+        .is_some_and(|window| window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false));
+    if in_front {
+        return;
+    }
+    let plain = match arrival.news {
+        News::Message => "New message",
+        News::Alert => "Emergency alert from a contact",
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title(arrival.from.as_deref().unwrap_or("FINAL-HOPE"))
+        .body(arrival.text.as_deref().unwrap_or(plain))
+        .show();
+}
+
 #[tauri::command(async)]
 fn load(state: State<'_, AppState>) -> Result<Snapshot, Code> {
     state.change(|_| Ok(()))
@@ -130,6 +154,11 @@ fn set_background(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot,
 #[tauri::command(async)]
 fn set_shows_typing(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
     state.change(|node| node.set_shows_typing(enabled))
+}
+
+#[tauri::command(async)]
+fn set_notification_detail(state: State<'_, AppState>, detail: String) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_notification_detail(&detail))
 }
 
 #[tauri::command(async)]
@@ -656,7 +685,10 @@ fn data_folder(app: &tauri::App) -> Result<PathBuf, Code> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .setup(|app| {
             let handle: AppHandle = app.handle().clone();
             // Windows blocks incoming connections by default, so there the app
@@ -672,10 +704,12 @@ pub fn run() {
                 #[cfg(windows)]
                 {
                     let handle = app.handle().clone();
-                    node.notify_with(move |news| draw_attention(&handle, news));
+                    node.notify_with(move |arrival| announce(&handle, &arrival));
                 }
                 #[cfg(target_os = "android")]
-                node.notify_with(|news| background_android::arrived(news == News::Alert));
+                node.notify_with(|arrival| {
+                    background_android::arrived(arrival.news == News::Alert, arrival.from.as_deref(), arrival.text.as_deref())
+                });
                 #[cfg(windows)]
                 node.use_bluetooth(Arc::new(finalhope_ble::WindowsRadio(bluetooth_roles())));
                 #[cfg(target_os = "android")]
@@ -709,6 +743,7 @@ pub fn run() {
             set_relay,
             set_shows_typing,
             set_shows_seen,
+            set_notification_detail,
             typing,
             set_keep_days,
             send_alert,

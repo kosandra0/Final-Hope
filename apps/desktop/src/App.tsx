@@ -564,6 +564,38 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           type is not sent before you press Send.
         </p>
       </section>
+      <section aria-labelledby="note-detail">
+        <h2 id="note-detail">Notifications</h2>
+        <div className="choices" role="radiogroup" aria-label="What notifications show">
+          {(
+            [
+              ["none", 'Only "New message"', "Nobody who sees your screen learns who wrote or what."],
+              ["name", "Who sent it", "For example: bobby."],
+              ["all", "Who sent it and what it says", "The start of the message, or that it is a file or a place."],
+            ] as const
+          ).map(([detail, label, about]) => (
+            <label key={detail} className="check">
+              <input
+                type="radio"
+                name="note-detail"
+                checked={props.snapshot.notification_detail === detail}
+                onChange={() => {
+                  setError(undefined);
+                  api.setNotificationDetail(detail).then(props.onChange, (code) => setError(errorMessage(code)));
+                }}
+              />
+              <span>
+                {label}
+                <span className="muted"> · {about}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="muted">
+          A locked phone still shows only "New message", unless the phone's own settings allow more. Muted chats don't
+          notify at all.
+        </p>
+      </section>
       <section aria-labelledby="seen">
         <h2 id="seen">Seen</h2>
         <label className="check">

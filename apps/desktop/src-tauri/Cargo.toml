@@ -30,6 +30,7 @@ sha2.workspace = true
 webpki-roots = "1.0.12"
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-notification = "2.8.1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

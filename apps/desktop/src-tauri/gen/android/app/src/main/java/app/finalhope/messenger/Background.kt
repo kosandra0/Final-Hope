@@ -53,17 +53,27 @@ object Background {
     }
   }
 
-  /** Says only that something came: a locked screen may show this to anyone. */
+  /**
+   * Says that something came. Who sent it and what it says are there only if the person chose to
+   * show them, and even then a locked screen shows only that something came, unless Android's own
+   * settings allow more.
+   */
   @JvmStatic
-  fun arrived(context: Context, alert: Boolean) {
+  fun arrived(context: Context, alert: Boolean, from: String?, text: String?) {
     if (visible) return
-    val note =
+    fun plain() =
       if (alert) {
         builder(context, ALERTS, R.string.note_alert).setCategory(NotificationCompat.CATEGORY_ALARM)
       } else {
         builder(context, MESSAGES, R.string.note_new_message)
           .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       }
+    val note = plain()
+    if (from != null || text != null) {
+      if (from != null) note.setContentTitle(from)
+      if (text != null) note.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+      note.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(plain().build())
+    }
     try {
       NotificationManagerCompat.from(context)
         .notify(if (alert) ALERT_NOTE else MESSAGE_NOTE, note.setAutoCancel(true).build())

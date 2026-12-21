@@ -11,6 +11,7 @@ fn main() {
         "set_relay",
         "set_shows_typing",
         "set_shows_seen",
+        "set_notification_detail",
         "typing",
         "set_keep_days",
         "send_alert",

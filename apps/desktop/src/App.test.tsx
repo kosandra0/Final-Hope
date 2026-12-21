@@ -29,6 +29,7 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   relay: false,
   shows_typing: true,
   shows_seen: true,
+  notification_detail: "none",
   keep_days: 0,
   waiting: 0,
   carried: 0,
@@ -1074,4 +1075,24 @@ test("people can stop telling others that they saw their messages", async () => 
   await userEvent.click(box);
   expect(asked).toEqual([{ enabled: false }]);
   await vi.waitFor(() => expect((box as HTMLInputElement).checked).toBe(false));
+});
+
+test("people choose how much a notification shows", async () => {
+  const asked: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false),
+    set_notification_detail: (args: unknown) => {
+      asked.push(args);
+      return snapshot(ready, false, { notification_detail: "all" });
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const group = screen.getByRole("radiogroup", { name: "What notifications show" });
+  expect((within(group).getByRole("radio", { name: /Only "New message"/ }) as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(within(group).getByRole("radio", { name: /Who sent it and what it says/ }));
+  expect(asked).toEqual([{ detail: "all" }]);
+  await vi.waitFor(() =>
+    expect((within(group).getByRole("radio", { name: /Who sent it and what it says/ }) as HTMLInputElement).checked).toBe(true),
+  );
 });

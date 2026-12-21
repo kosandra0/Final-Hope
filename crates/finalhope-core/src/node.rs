@@ -24,7 +24,7 @@ use finalhope_protocol::{Id, packet::Packet};
 use serde::Serialize;
 
 use crate::{
-    AlertNote, Conversation, Core, CoreError, Message, News, Session, VERSION, code,
+    AlertNote, Arrival, Conversation, Core, CoreError, Message, Session, VERSION, code,
     console::{self, Output},
     files::{Checked, FileList, Getting, Picture, Stored, To, Upload},
     groups::{self, Group, GroupMessage, parse_group},
@@ -90,7 +90,7 @@ struct Link {
 #[derive(Default)]
 struct Handled {
     /// What arrived, if that is worth a notification.
-    news: Option<News>,
+    arrival: Option<Arrival>,
     /// A piece of a file that we asked for.
     wanted: bool,
     /// A file that is complete and has to be checked.
@@ -118,7 +118,7 @@ struct Shared {
     /// Held while Bluetooth is started or stopped, which can be slow.
     radio_turn: Mutex<()>,
     on_change: Box<dyn Fn() + Send + Sync>,
-    on_news: OnceLock<Box<dyn Fn(News) + Send + Sync>>,
+    on_news: OnceLock<Box<dyn Fn(Arrival) + Send + Sync>>,
     /// Steps of recent connections, without names, for the console. Its own lock,
     /// so it still answers when a step waits for `state`.
     steps: Mutex<VecDeque<(Instant, String)>>,
@@ -196,6 +196,8 @@ pub struct Snapshot {
     /// Let contacts see when we are writing to them.
     pub shows_typing: bool,
     pub shows_seen: bool,
+    /// One of `NOTE_DETAILS`.
+    pub notification_detail: &'static str,
     /// Our messages that were not delivered yet.
     pub waiting: usize,
     /// Days that messages are kept on this device, or 0 for ever.
@@ -304,6 +306,7 @@ impl Node {
             relay: state.core.relay_wanted()?,
             shows_typing: state.core.shows_typing()?,
             shows_seen: state.core.shows_seen()?,
+            notification_detail: state.core.notification_detail()?,
             waiting: state.core.unfinished_states()?.len(),
             keep_days: state.core.keep_days()?,
             carried: state.core.carried_count()?,
@@ -380,7 +383,7 @@ impl Node {
 
     /// Called from any thread for each new message. It gets no details, because
     /// notifications can be read on a locked screen.
-    pub fn notify_with(&self, on_news: impl Fn(News) + Send + Sync + 'static) {
+    pub fn notify_with(&self, on_news: impl Fn(Arrival) + Send + Sync + 'static) {
         let _ = self.0.on_news.set(Box::new(on_news));
     }
 
@@ -708,6 +711,12 @@ impl Node {
         self.state().core.set_shows_typing(shown)
     }
 
+    pub fn set_notification_detail(&self, detail: &str) -> Result<(), CoreError> {
+        self.state().core.set_notification_detail(detail)?;
+        self.changed();
+        Ok(())
+    }
+
     pub fn set_shows_seen(&self, shown: bool) -> Result<(), CoreError> {
         self.state().core.set_shows_seen(shown)?;
         self.changed();
@@ -1009,8 +1018,8 @@ impl Node {
             if recent.len() > FLOOD_PACKETS {
                 break;
             }
-            if let (Some(news), Some(notify)) = (handled.news, self.0.on_news.get()) {
-                notify(news);
+            if let (Some(arrival), Some(notify)) = (handled.arrival, self.0.on_news.get()) {
+                notify(arrival);
             }
             let checked = handled.check.is_some();
             if let Some(stored) = handled.check
@@ -1200,7 +1209,7 @@ impl Node {
                 }
                 state.drop_ended(link)?;
                 return Ok(Handled {
-                    news: received.news,
+                    arrival: received.arrival,
                     ..Handled::default()
                 });
             }

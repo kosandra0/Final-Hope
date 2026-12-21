@@ -646,7 +646,7 @@ fn a_muted_contact_makes_no_notification_except_for_an_alert() {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     b.node
-        .notify_with(move |news| list.lock().unwrap().push(news));
+        .notify_with(move |arrival| list.lock().unwrap().push(arrival.news));
     let (_wire, a_at_b, b_at_a) = friends(&a, &b);
     b.node.set_muted(&a_at_b, true).unwrap();
 
@@ -899,7 +899,7 @@ fn an_alert_reaches_every_contact_also_through_a_carrier() {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     b.node
-        .notify_with(move |news| list.lock().unwrap().push(news));
+        .notify_with(move |arrival| list.lock().unwrap().push(arrival.news));
     let refused = |alert: &str, text: &str| a.node.send_alert(alert, text).unwrap_err().code();
     assert_eq!(refused("fire", ""), "alert_unknown");
     assert_eq!(refused("help", &"x".repeat(501)), "text_too_long");
@@ -951,7 +951,7 @@ fn an_alert_from_someone_who_is_not_a_contact_is_only_a_request() {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     b.node
-        .notify_with(move |news| list.lock().unwrap().push(news));
+        .notify_with(move |arrival| list.lock().unwrap().push(arrival.news));
     let _wire = link(&a, &b);
     a.node.add_contact(&b.id_at(&a)).unwrap();
     a.node.send_alert("danger", "").unwrap();
