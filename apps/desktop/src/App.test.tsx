@@ -1,3 +1,4 @@
+import { readChangelog } from "./UpdateLog";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -31,6 +32,7 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   shows_seen: true,
   notification_detail: "none",
   findable_by_name: false,
+  picture: 0,
   app_lock: null,
   app_lock_retry_at_ms: 0,
   keep_days: 0,
@@ -57,6 +59,7 @@ const bobby: Conversation = {
   name_conflict: false,
   unread: 0,
   muted: false,
+  picture: 0,
   last_text: null,
   last_alert: null,
   last_place: false,
@@ -979,8 +982,32 @@ test("a theme can be chosen and is kept on this device", async () => {
   await userEvent.click(screen.getByRole("radio", { name: /Glitch/ }));
   expect(document.documentElement.dataset.theme).toBe("glitch");
   expect(localStorage.getItem("finalhope-theme")).toBe("glitch");
-  await userEvent.click(screen.getByRole("radio", { name: /Signal/ }));
+  await userEvent.click(screen.getByRole("radio", { name: /^Signal/ }));
   expect(document.documentElement.dataset.theme).toBe("signal");
+});
+
+test("a profile picture is chosen in Settings and shown on the dashboard and to contacts", async () => {
+  const chosen: unknown[] = [];
+  let picture = 0;
+  const state = () => snapshot(ready, false, { picture, conversations: [{ ...bobby, picture: 3 }] });
+  backend({
+    load: state,
+    set_picture: (args: Record<string, unknown>) => {
+      chosen.push(args);
+      picture = Number(args.picture);
+      return state();
+    },
+  });
+  const { container } = render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  expect((screen.getByRole("radio", { name: "None" }) as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(screen.getByRole("radio", { name: "Hex Wolf" }));
+  expect(chosen).toEqual([{ picture: 8 }]);
+  expect((screen.getByRole("radio", { name: "Hex Wolf" }) as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+  expect(container.querySelector(".me .avatar.picture :is(video, img)")?.getAttribute("src")).toMatch(/^\/avatars\/8\./);
+  await userEvent.click(screen.getByRole("button", { name: /^Messages/ }));
+  expect(container.querySelector(".avatar.picture img")?.getAttribute("src")).toBe("/avatars/3.jpg");
 });
 
 test("search finds nearby people who are not added yet, and adds them", async () => {
@@ -1196,4 +1223,45 @@ test("being findable by username is off until chosen, with the warning", async (
   await userEvent.click(box);
   expect(asked).toEqual([{ enabled: true }]);
   await vi.waitFor(() => expect(box.checked).toBe(true));
+});
+
+test("the update log lists every version from the changelog, marks this one, and is read once opened", async () => {
+  localStorage.removeItem("finalhope-log-seen");
+  backend({ load: () => snapshot(ready, false, { version: "1.3.1" }) });
+  render(<App />);
+  const open = await screen.findByRole("button", { name: "What's new (not read yet)" });
+  await userEvent.click(open);
+  const log = screen.getByRole("dialog", { name: "What's new" });
+  expect(log.textContent).toContain("1.3.1");
+  expect(log.textContent).toContain("1.0.0");
+  expect(log.querySelector(".current h3")?.textContent).toContain("This version");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "What's new" })).toBe(document.activeElement);
+});
+
+test("the changelog is read into versions and kinds of change", () => {
+  const releases = readChangelog("# Changelog\n\n## 2.0.0 (2027-01-01)\n\n- New: a thing\n- Fixed: a bug\n- Faster start\n\n## 1.9.0 (2026-12-01)\n\n- New: older\n");
+  expect(releases.map((r) => r.version)).toEqual(["2.0.0", "1.9.0"]);
+  expect(releases[0]!.changes).toEqual([
+    { kind: "new", text: "a thing" },
+    { kind: "fixed", text: "a bug" },
+    { kind: "other", text: "Faster start" },
+  ]);
+});
+
+test("the menu collapses to its icons, keeps every name for screen readers, and remembers it", async () => {
+  localStorage.removeItem("finalhope-nav");
+  backend({ load: () => snapshot(ready) });
+  const { unmount } = render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Collapse the menu" }));
+  expect(document.querySelector("nav[data-collapsed]")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  expect(localStorage.getItem("finalhope-nav")).toBe("collapsed");
+  unmount();
+  render(<App />);
+  const expand = await screen.findByRole("button", { name: "Expand the menu" });
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(expand);
+  expect(document.querySelector("nav[data-collapsed]")).toBeNull();
 });

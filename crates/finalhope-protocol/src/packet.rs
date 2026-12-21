@@ -15,6 +15,9 @@ pub enum Packet {
         bundle: Vec<u8>,
         /// It carries messages for its contacts.
         carries: bool,
+        /// The animated picture the person chose, by number; 0 is none. Versions
+        /// before 1.4.0 do not send it and read it as 0.
+        picture: u32,
     },
     Envelope(Vec<u8>),
     /// The envelope was stored or handled by the device at the other end.
@@ -62,6 +65,8 @@ struct WireHello {
     bundle: Vec<u8>,
     #[prost(bool, tag = "3")]
     carries: bool,
+    #[prost(uint32, tag = "4")]
+    picture: u32,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -142,10 +147,12 @@ impl Packet {
                 username,
                 bundle,
                 carries,
+                picture,
             } => WireKind::Hello(WireHello {
                 username,
                 bundle,
                 carries,
+                picture,
             }),
             Self::Envelope(bytes) => WireKind::Envelope(bytes),
             Self::Accepted(id) => WireKind::Accepted(id.to_vec()),
@@ -187,6 +194,7 @@ impl Packet {
                 username: hello.username,
                 bundle: hello.bundle,
                 carries: hello.carries,
+                picture: hello.picture,
             },
             WireKind::Envelope(bytes) => Self::Envelope(bytes),
             WireKind::Accepted(id) => Self::Accepted(id.try_into().ok()?),
@@ -693,12 +701,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_hello_from_before_pictures_has_none() {
+        #[derive(Clone, PartialEq, Message)]
+        struct OldHello {
+            #[prost(string, tag = "1")]
+            username: String,
+            #[prost(bytes = "vec", tag = "2")]
+            bundle: Vec<u8>,
+            #[prost(bool, tag = "3")]
+            carries: bool,
+        }
+        let old = OldHello { username: "pibu".into(), bundle: vec![1], carries: false };
+        let bytes = WirePacket { kind: Some(WireKind::Hello(WireHello::decode(old.encode_to_vec().as_slice()).unwrap())) }.encode_to_vec();
+        let Some(Packet::Hello { picture, .. }) = Packet::decode(&bytes) else { panic!() };
+        assert_eq!(picture, 0);
+    }
+
+    #[test]
     fn packets_and_content_round_trip() {
         for packet in [
             Packet::Hello {
                 username: "pibu".into(),
                 bundle: vec![1, 2],
                 carries: true,
+                picture: 7,
             },
             Packet::Envelope(vec![3; 100]),
             Packet::Accepted([4; 16]),

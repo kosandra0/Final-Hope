@@ -60,6 +60,12 @@ const NAME_LISTED: &str = "name_listed";
 pub const NOTE_DETAILS: [&str; 3] = ["none", "name", "all"];
 /// Followed by the ID of a contact or group.
 const MUTED: &str = "muted/";
+/// The animated picture the person chose: a number from 1 to `PICTURES`; missing is none.
+const PICTURE: &str = "picture";
+/// The picture each contact chose, as their last hello said, by their key in hex.
+const THEIR_PICTURE: &str = "picture/";
+/// How many animated pictures the app comes with.
+pub const PICTURES: u32 = 10;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -137,6 +143,8 @@ pub enum CoreError {
     NoAnswer,
     #[error("nobody can be found by that username")]
     NameNotFound,
+    #[error("there is no picture with that number")]
+    PictureUnknown,
     #[error("the internet is off")]
     InternetOff,
     #[error("the lookup server did not answer")]
@@ -203,6 +211,7 @@ impl CoreError {
             Self::BadAddress => "address_invalid",
             Self::NoAnswer => "address_no_answer",
             Self::NameNotFound => "name_not_found",
+            Self::PictureUnknown => "picture_unknown",
             Self::InternetOff => "internet_off",
             Self::LookupFailed => "lookup_failed",
             Self::BackupPassphraseShort => "backup_passphrase_short",
@@ -536,6 +545,31 @@ impl Core {
         self.turn(FINDABLE, findable)
     }
 
+    /// The animated picture this person chose, 0 for none.
+    pub fn picture(&self) -> Result<u32, CoreError> {
+        Ok(read_picture(self.storage.setting(PICTURE)?))
+    }
+
+    pub fn set_picture(&self, picture: u32) -> Result<(), CoreError> {
+        if picture > PICTURES {
+            return Err(CoreError::PictureUnknown);
+        }
+        Ok(self.storage.set_setting(PICTURE, &picture.to_string())?)
+    }
+
+    /// The picture a contact chose, as they last said.
+    pub(crate) fn their_picture(&self, key: &[u8]) -> Result<u32, CoreError> {
+        Ok(read_picture(self.storage.setting(&format!("{THEIR_PICTURE}{}", hex(key)))?))
+    }
+
+    /// A number this version does not have is kept as none.
+    pub(crate) fn set_their_picture(&self, key: &[u8], picture: u32) -> Result<(), CoreError> {
+        let picture = if picture > PICTURES { 0 } else { picture };
+        Ok(self
+            .storage
+            .set_setting(&format!("{THEIR_PICTURE}{}", hex(key)), &picture.to_string())?)
+    }
+
     pub fn listed_name(&self) -> Result<Option<String>, CoreError> {
         Ok(self.storage.setting(NAME_LISTED)?.filter(|name| !name.is_empty()))
     }
@@ -608,4 +642,11 @@ fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+fn read_picture(value: Option<String>) -> u32 {
+    value
+        .and_then(|value| value.parse().ok())
+        .filter(|picture| *picture <= PICTURES)
+        .unwrap_or(0)
 }

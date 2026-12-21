@@ -6,7 +6,8 @@ import { AppLockSettings, LockScreen, RELOCK_AFTER_MS } from "./Lock";
 import { MakeBackup, RestoreBackup } from "./Backup";
 import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
 import { About } from "./About";
-import { Avatar } from "./Avatar";
+import { Avatar, Picture, PICTURES } from "./Avatar";
+import { UpdateLog } from "./UpdateLog";
 import { BluetoothHelp } from "./BluetoothHelp";
 import { Decoded } from "./Decoded";
 import { Emergency } from "./Emergency";
@@ -234,8 +235,12 @@ function stateText({ lan, bluetooth, internet, nearby }: Snapshot): string {
   return lan === "off" && bluetooth === "off" && internet === "off" ? "Not searching" : "Can't search";
 }
 
+/** Whether the desktop menu shows only its icons. Kept on this device. */
+const NAV_KEY = "finalhope-nav";
+
 function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapshot: Snapshot) => void }) {
   const [view, setView] = useState<View>("Dashboard");
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(NAV_KEY) === "collapsed");
   const [chat, setChat] = useState<string>();
   const { snapshot, profile } = props;
   const on = snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on";
@@ -251,8 +256,8 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
     <div className="shell">
       <Backdrop still={still} />
       <Field still={still} own={false} />
-      <nav aria-label="Main" style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
-        <p className="brand"><img className="logo" src={logo} alt="" width="28" height="28" />FINAL-HOPE</p>
+      <nav aria-label="Main" data-collapsed={collapsed || undefined} style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
+        <p className="brand"><img className="logo" src={logo} alt="" width="28" height="28" /><span className="brand-name">FINAL-HOPE</span></p>
         {VIEWS.map((name) => (
           <button key={name} aria-current={view === name ? "page" : undefined} onClick={() => setView(name)}>
             <Icon name={name} />
@@ -261,9 +266,28 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
           </button>
         ))}
         <p className="muted version">v{snapshot.version}</p>
+        <button
+          type="button"
+          className="collapse"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand the menu" : "Collapse the menu"}
+          onClick={() => {
+            localStorage.setItem(NAV_KEY, collapsed ? "open" : "collapsed");
+            setCollapsed(!collapsed);
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 5v14" />
+            <path d={collapsed ? "M10 8l4 4-4 4M14 12H20" : "M14 8l-4 4 4 4M10 12H20"} />
+          </svg>
+          <span>Collapse</span>
+        </button>
       </nav>
       <main data-view={view} key={view}>
-        <Hud snapshot={snapshot} />
+        <div className="topline">
+          <Hud snapshot={snapshot} />
+          <UpdateLog version={snapshot.version} />
+        </div>
         {snapshot.unread_alerts > 0 && view !== "Emergency" && (
           <div className="warning incoming" role="alert">
             <p>Emergency alert from a contact</p>
@@ -322,6 +346,7 @@ function Dashboard(props: {
           still={snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches}
         />
         <h2 id="identity">Your identity</h2>
+        {snapshot.picture > 0 && <Avatar id={profile.short_code} name={profile.username} picture={snapshot.picture} live large />}
         <dl>
           <dt>Username</dt>
           <dd>{profile.username}</dd>
@@ -630,6 +655,34 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
         <p className="muted">
           A locked phone still shows only "New message", unless the phone's own settings allow more. Muted chats don't
           notify at all.
+        </p>
+      </section>
+      <section aria-labelledby="picture">
+        <h2 id="picture">Profile picture</h2>
+        <div className="pictures" role="radiogroup" aria-labelledby="picture">
+          {[0, ...PICTURES.map((_, index) => index + 1)].map((number) => (
+            <label key={number} className="picture-choice">
+              <input
+                type="radio"
+                name="picture"
+                checked={props.snapshot.picture === number}
+                onChange={() => {
+                  setError(undefined);
+                  api.setPicture(number).then(props.onChange, (code) => setError(errorMessage(code)));
+                }}
+              />
+              {number === 0 ? (
+                <span className="avatar none" aria-hidden="true" />
+              ) : (
+                <Picture picture={number} live={props.snapshot.picture === number} />
+              )}
+              <span>{number === 0 ? "None" : PICTURES[number - 1]}</span>
+            </label>
+          ))}
+        </div>
+        <p className="muted">
+          Your picture loops on your Dashboard and in your contacts' chats with you. Only its number is sent: the pictures
+          come with the app. Contacts see a change the next time their device connects to yours.
         </p>
       </section>
       <section aria-labelledby="findable">

@@ -7,6 +7,9 @@ export const THEMES = [
   { id: "glitch", name: "Glitch", about: "Split colours and a shaky signal" },
   { id: "error", name: "Error", about: "Red and amber, like a system alarm" },
   { id: "hacker", name: "Hacker", about: "Pure black and phosphor green" },
+  { id: "vault", name: "Vault", about: "Violet and gold, turning cipher rings" },
+  { id: "intercept", name: "Intercept", about: "Violet and cyan, packets rushing past" },
+  { id: "firewall", name: "Firewall", about: "Teal and blue, a hexagon shield" },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]["id"];
 

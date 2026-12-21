@@ -146,6 +146,8 @@ pub struct Conversation {
     pub unread: u32,
     /// New messages don't make a notification. Alerts still do.
     pub muted: bool,
+    /// The animated picture they chose, 0 for none.
+    pub picture: u32,
     pub last_text: Option<String>,
     pub last_alert: Option<&'static str>,
     /// The last message is a place.
@@ -372,6 +374,7 @@ impl Core {
             username: profile.username.clone(),
             bundle,
             carries: self.relay_wanted()?,
+            picture: self.picture()?,
         })
     }
 
@@ -382,6 +385,7 @@ impl Core {
         username: &str,
         bundle: Vec<u8>,
         carries: bool,
+        picture: u32,
     ) -> Result<Peer, CoreError> {
         Bundle::decode(&bundle, &key)?;
         let username = Username::parse(username)?.as_str().to_owned();
@@ -393,6 +397,7 @@ impl Core {
                 .refresh_contact(key.as_bytes(), &username, &bundle)?;
         }
         self.storage.acks_direct(key.as_bytes())?;
+        self.set_their_picture(key.as_bytes(), picture)?;
         if self.stop_expecting(&key)? {
             self.add_contact(&Peer {
                 key,
@@ -525,6 +530,7 @@ impl Core {
                     }),
                 unread: self.storage.unread_count(&contact.public_key)?,
                 muted: self.is_muted(&contact.public_key)?,
+                picture: self.their_picture(&contact.public_key)?,
                 last_text: last.as_ref().map(|row| self.read_text(row)).transpose()?,
                 last_alert: last
                     .as_ref()
@@ -1699,6 +1705,7 @@ mod tests {
             username,
             bundle,
             carries,
+            ..
         } = core.hello().unwrap()
         else {
             unreachable!()
@@ -1711,6 +1718,24 @@ mod tests {
             carries,
         };
         (folder, core, peer)
+    }
+
+    #[test]
+    fn the_chosen_picture_travels_in_the_hello_and_shows_on_the_contact() {
+        let (_a, alice, _) = device("alice");
+        let (_b, bobby, _) = device("bobby");
+        assert_eq!(bobby.picture().unwrap(), 0);
+        assert!(matches!(bobby.set_picture(crate::PICTURES + 1), Err(CoreError::PictureUnknown)));
+        bobby.set_picture(4).unwrap();
+        let Packet::Hello { username, bundle, carries, picture } = bobby.hello().unwrap() else { unreachable!() };
+        assert_eq!(picture, 4);
+        let peer = alice.meet(bobby.our_key().unwrap(), &username, bundle.clone(), carries, picture).unwrap();
+        alice.add_contact(&peer).unwrap();
+        let shown = |core: &Core| core.conversations().unwrap().into_iter().find(|c| c.username == "bobby").unwrap().picture;
+        assert_eq!(shown(&alice), 4);
+        // A number from a newer version that this one does not have is shown as none.
+        alice.meet(bobby.our_key().unwrap(), &username, bundle, carries, 99).unwrap();
+        assert_eq!(shown(&alice), 0);
     }
 
     #[test]

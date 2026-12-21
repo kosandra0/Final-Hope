@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 (2026-12-21)
+
+- New: animated profile pictures. Settings > Profile picture: choose one of 10 looping pictures (Root Phantom, Dead Signal, Oni Protocol, Neon Veil, Poltergeist, Cipher Eye, Void Walker, Hex Wolf, Red Shift, Spectre). It plays on your Dashboard and in your contacts' chats with you; they see a change the next time their device connects to yours. Only the picture's number is sent
+- New: "What's new", the icon at the top right of every screen, lists every version's changes. A dot shows until you have read it
+- New: three looks with their own moving scenes: Vault (turning cipher rings), Intercept (packets rushing past) and Firewall (a hexagon shield)
+- New: on Windows, the app has its own title bar with small close, minimise and maximise buttons, and the menu can collapse to its icons (the bar at its foot). The menu takes the colours of the look
+- Faster on phones: scrolling and tapping no longer stutter. On a Redmi 9A, scrolling Settings went from 10 to 14 frames per second to 38 to 52, and the Signal look's dashboard from 22 to 45. No effect was removed: the looping ones rest while you scroll
+- Fixed: a touch that becomes a scroll no longer starts a wave in the cipher background
+
 ## 1.3.1 (2026-12-21)
 
 - New: find someone far away by their exact username (Dashboard > Add someone far away), if they turned on Settings > "Let people find me by my username". It is off by default. A username isn't proof: the app says so and points to the safety numbers

@@ -116,7 +116,7 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
         {snapshot.conversations.map((item) => (
           <li key={item.id}>
             <button aria-current={item.id === chat ? "true" : undefined} onClick={() => show(item.id)}>
-              <Avatar id={item.id} name={item.username} />
+              <Avatar id={item.id} name={item.username} picture={item.picture} />
               <span className="name">
                 <span>{item.username}{item.muted && <Muted />}</span>
                 {item.unread > 0 && <span className="badge" aria-label={`${item.unread} unread`}>{item.unread}</span>}
@@ -320,7 +320,7 @@ function Chat(props: {
     <section className="chat" aria-label={`Conversation with ${person.username}`}>
       <header>
         <button className="back" onClick={props.close}><Icon name="back" /><span>Back</span></button>
-        <Avatar id={person.id} name={person.username} />
+        <Avatar id={person.id} name={person.username} picture={person.picture} live />
         <div>
           <h2>{person.username}</h2>
           <p className="muted">

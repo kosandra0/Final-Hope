@@ -460,6 +460,12 @@ fn add_by_code(state: State<'_, AppState>, code: String) -> Result<Snapshot, Cod
     state.change(|node| node.add_by_code(&code))
 }
 
+/// The animated picture: a number from 1 to 10, or 0 for none.
+#[tauri::command(async)]
+fn set_picture(state: State<'_, AppState>, picture: u32) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_picture(picture))
+}
+
 #[tauri::command(async)]
 fn set_findable_by_name(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
     state.change(|node| node.set_findable_by_name(enabled))
@@ -780,6 +786,7 @@ pub fn run() {
             set_internet,
             add_by_code,
             set_findable_by_name,
+            set_picture,
             find_by_name,
             stop_expecting,
             connect_to,

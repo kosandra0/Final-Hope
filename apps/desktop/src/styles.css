@@ -225,6 +225,64 @@ p {
 .avatar::before {
   content: attr(data-letter);
 }
+.avatar.picture {
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fh-green) 55%, transparent);
+}
+.avatar.picture::before {
+  content: none;
+}
+.avatar.picture :is(video, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 0.6rem;
+  margin: 0.4rem 0 0.8rem;
+}
+.picture-choice {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.25rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 0.8rem;
+  font-size: 0.8rem;
+  text-align: center;
+  cursor: pointer;
+}
+.picture-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.picture-choice .avatar {
+  width: 3.4rem;
+  height: 3.4rem;
+}
+.picture-choice:has(input:checked) {
+  border-color: var(--fh-green);
+  box-shadow: 0 0 0 1px var(--fh-green), 0 0 18px -6px var(--fh-green);
+}
+.picture-choice:has(input:focus-visible) {
+  outline: 2px solid var(--fh-green);
+  outline-offset: 2px;
+}
+.avatar.none {
+  border: 1px dashed var(--fh-border);
+  background: transparent;
+}
+.avatar.none::before {
+  content: none;
+}
+.avatar.large {
+  width: 4.5rem;
+  height: 4.5rem;
+}
 .avatar.many {
   border-radius: 0.8rem;
   background: var(--fh-border);
@@ -431,6 +489,9 @@ section {
 :root[data-theme="error"] .scope canvas { filter: hue-rotate(-95deg) saturate(1.4); }
 :root[data-theme="signal"] .scope canvas { filter: hue-rotate(45deg); }
 :root[data-theme="hacker"] .scope canvas { filter: hue-rotate(35deg); }
+:root[data-theme="vault"] .scope canvas { filter: hue-rotate(185deg) saturate(0.9); }
+:root[data-theme="intercept"] .scope canvas { filter: hue-rotate(115deg); }
+:root[data-theme="firewall"] .scope canvas { filter: hue-rotate(90deg); }
 /* The look's Astra scene behind every screen (Astra.tsx), dimmed so text stays easy to read. */
 .backdrop {
   position: fixed;
@@ -1623,6 +1684,113 @@ textarea {
   font-size: 0.7rem;
   border-bottom: 1px dashed var(--fh-border);
 }
+/* The status line and the update log's icon share the top row of every screen. */
+.topline {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.topline .hud {
+  flex: 1;
+  min-width: 0;
+}
+.log-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-top: -0.4rem;
+  padding: 0;
+  border: 1px solid var(--fh-border);
+  border-radius: 0.6rem;
+  background: var(--fh-surface);
+  color: var(--fh-text-muted);
+}
+.log-button:hover,
+.log-button:focus-visible {
+  border-color: var(--fh-green);
+  color: var(--fh-green);
+}
+.log-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--fh-surface);
+  border-radius: 50%;
+  background: var(--fh-green);
+  box-shadow: 0 0 8px var(--fh-green);
+}
+.log-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.6);
+}
+.log-panel {
+  width: min(40rem, 100%);
+  max-height: min(80vh, 46rem);
+  overflow: auto;
+  padding: 1.1rem 1.25rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--fh-green) 45%, var(--fh-border));
+  border-radius: var(--fh-radius, 14px);
+  background: var(--fh-surface);
+  box-shadow: 0 24px 80px -24px color-mix(in srgb, var(--fh-green) 50%, transparent);
+  overscroll-behavior: contain;
+}
+.log-panel > header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.log-panel h2 {
+  margin: 0;
+}
+.log-panel h2:focus {
+  outline: none;
+}
+.log-panel article {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed var(--fh-border);
+}
+.log-panel h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin: 0 0 0.4rem;
+  font-family: var(--fh-mono);
+}
+.log-here {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fh-green) 20%, transparent);
+  color: var(--fh-green);
+  font-size: 0.7rem;
+}
+.log-panel ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.log-panel li {
+  margin: 0.3rem 0;
+}
+.log-kind {
+  font-family: var(--fh-mono);
+  font-size: 0.72rem;
+  color: var(--fh-green);
+}
+.log-panel li[data-kind="fixed"] .log-kind {
+  color: var(--fh-aqua, #4de1ff);
+}
 .hud .clock {
   margin-left: auto;
 }
@@ -1813,7 +1981,76 @@ button:hover:enabled:not(.main) {
     align-self: start;
   }
 }
+/* The menu wears the look: its colour runs down from the top and along its edge, which glows faintly. */
+.shell > nav {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--fh-green) 9%, transparent), transparent 45%),
+    repeating-linear-gradient(180deg, transparent 0 3px, color-mix(in srgb, var(--fh-green) 3%, transparent) 3px 4px),
+    var(--fh-surface);
+  border-right: 1px solid color-mix(in srgb, var(--fh-green) 28%, var(--fh-border));
+  box-shadow: 1px 0 18px -10px var(--fh-green);
+}
+.shell {
+  transition: grid-template-columns 260ms var(--fh-ease);
+}
+/* The collapse bar: at the foot of the menu, on wide windows only. */
+.shell > nav .collapse {
+  margin-top: 0.5rem;
+  border-top: 1px dashed var(--fh-border);
+  border-radius: 0;
+  font-size: 0.8rem;
+}
+.shell > nav .version + .collapse {
+  margin-top: 0.4rem;
+}
+.shell:has(> nav[data-collapsed]) {
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+}
+.shell > nav[data-collapsed] {
+  padding-right: 0.5rem;
+  padding-left: 0.5rem;
+}
+.shell > nav[data-collapsed] .brand {
+  justify-content: center;
+  padding-left: 0;
+}
+.shell > nav[data-collapsed] .brand-name {
+  display: none;
+}
+.shell > nav[data-collapsed] .version {
+  display: none;
+}
+.shell > nav[data-collapsed] button {
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+/* Hidden from sight only: each button keeps its name for screen readers. */
+.shell > nav[data-collapsed] button > span:not(.badge) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.shell > nav[data-collapsed] .badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.2rem;
+}
+.shell > nav[data-collapsed]::before {
+  right: 0.5rem;
+  left: 0.5rem;
+}
+.shell > nav[data-collapsed] .collapse {
+  margin-top: auto;
+}
+
 @media (max-width: 50rem) {
+  .shell > nav .collapse {
+    display: none;
+  }
   .shell {
     grid-template-columns: 4.5rem minmax(0, 1fr);
   }
@@ -1973,6 +2210,58 @@ button:hover:enabled:not(.main) {
   --fh-field-2: #ff4fd8;
   accent-color: #ff4fd8;
 }
+/* Vault, Intercept and Firewall: three of the owner's cybernetic scenes (src/astra/cyber.ts). */
+:root[data-theme="vault"] {
+  --fh-green: #b695ff;
+  --fh-green-dim: #2a1f45;
+  --fh-aqua: #ffcc83;
+  --fh-glow: rgb(182 149 255 / 0.25);
+  --fh-focus: #ffcc83;
+  --fh-bg: #0b0814;
+  --fh-surface: #130f20;
+  --fh-surface-raised: #1c162e;
+  --fh-border: #3a2e58;
+  --fh-field: #b695ff;
+  --fh-field-2: #ffcc83;
+  accent-color: #b695ff;
+}
+:root[data-theme="intercept"] {
+  --fh-green: #29dfff;
+  --fh-green-dim: #0c2a3a;
+  --fh-aqua: #b081ff;
+  --fh-glow: rgb(41 223 255 / 0.25);
+  --fh-focus: #b081ff;
+  --fh-bg: #060814;
+  --fh-surface: #0c1020;
+  --fh-surface-raised: #141a30;
+  --fh-border: #26305a;
+  --fh-field: #29dfff;
+  --fh-field-2: #b081ff;
+  accent-color: #29dfff;
+}
+:root[data-theme="firewall"] {
+  --fh-green: #32efcc;
+  --fh-green-dim: #0b3330;
+  --fh-aqua: #238dff;
+  --fh-glow: rgb(50 239 204 / 0.25);
+  --fh-focus: #238dff;
+  --fh-bg: #051012;
+  --fh-surface: #0a191c;
+  --fh-surface-raised: #112428;
+  --fh-border: #1f4a4c;
+  --fh-field: #32efcc;
+  --fh-field-2: #238dff;
+  accent-color: #32efcc;
+}
+:root[data-theme="vault"] :is(h1, h2, .brand) {
+  letter-spacing: 0.04em;
+}
+:root[data-theme="intercept"] :is(button, .settings section, .theme-card) {
+  border-radius: 4px;
+}
+:root[data-theme="firewall"] .settings section {
+  border-left: 2px solid color-mix(in srgb, var(--fh-green) 55%, transparent);
+}
 :root[data-theme="error"] {
   --fh-green: #ff6b5b;
   --fh-green-dim: #3d1410;
@@ -2027,8 +2316,8 @@ button:hover:enabled:not(.main) {
     repeating-linear-gradient(-45deg, rgb(255 107 91 / 0.1) 0 8px, transparent 8px 16px) left / 5px 100% no-repeat,
     var(--fh-surface);
 }
-:root[data-theme="error"] .shell > nav .state[data-on="true"]::before,
-:root[data-theme="error"] button.main {
+:root[data-theme="error"]:not([data-scrolling]) .shell > nav .state[data-on="true"]::before,
+:root[data-theme="error"]:not([data-scrolling]) button.main {
   animation: alarm 2.4s ease-in-out infinite;
 }
 @keyframes alarm {
@@ -2074,8 +2363,13 @@ button:hover:enabled:not(.main) {
   height: 3px;
   background: var(--fh-green);
   box-shadow: 0 0 10px var(--fh-green);
-  animation: carrier 7s var(--fh-ease) infinite;
+  opacity: 0;
   content: "";
+}
+/* Endless animations rest while the page scrolls (here, Glitch's slip): on a Redmi 9A they took
+   Settings scrolling from 46 down to 23 fps (e2e/lag.e2e.mjs). They go on when it stops. */
+:root[data-theme="signal"]:not([data-scrolling]) :is(h1, h2)::after {
+  animation: carrier 7s var(--fh-ease) infinite;
 }
 @keyframes carrier {
   0%, 70% { transform: translateX(0); opacity: 0; }
@@ -2085,6 +2379,8 @@ button:hover:enabled:not(.main) {
 }
 :root[data-theme="signal"] .shell > nav button[aria-current] svg {
   border-radius: 50%;
+}
+:root[data-theme="signal"]:not([data-scrolling]) .shell > nav button[aria-current] svg {
   animation: transmit 2.8s ease-out infinite;
 }
 @keyframes transmit {
@@ -2160,7 +2456,7 @@ button:hover:enabled:not(.main) {
   border-radius: 0;
   box-shadow: -2px 0 0 rgb(255 79 216 / 0.6), 2px 0 0 rgb(77 225 255 / 0.6);
 }
-:root[data-theme="glitch"] .settings section {
+:root[data-theme="glitch"]:not([data-scrolling]) .settings section {
   animation: slip 9s steps(1) infinite;
 }
 :root[data-theme="glitch"] .settings section:nth-child(2n) {
@@ -2282,6 +2578,15 @@ button:hover:enabled:not(.main) {
 [data-look="hacker"] .swatch i:nth-child(1) { background: #39ff6a; }
 [data-look="hacker"] .swatch i:nth-child(2) { background: #06300f; }
 [data-look="hacker"] .swatch i:nth-child(3) { background: #000; }
+[data-look="vault"] .swatch i:nth-child(1) { background: #b695ff; }
+[data-look="vault"] .swatch i:nth-child(2) { background: #ffcc83; }
+[data-look="vault"] .swatch i:nth-child(3) { background: #130f20; }
+[data-look="intercept"] .swatch i:nth-child(1) { background: #29dfff; }
+[data-look="intercept"] .swatch i:nth-child(2) { background: #b081ff; }
+[data-look="intercept"] .swatch i:nth-child(3) { background: #0c1020; }
+[data-look="firewall"] .swatch i:nth-child(1) { background: #32efcc; }
+[data-look="firewall"] .swatch i:nth-child(2) { background: #238dff; }
+[data-look="firewall"] .swatch i:nth-child(3) { background: #0a191c; }
 /* Each card shows its look's own type. */
 [data-look="aqua"] .theme-name { font-family: "Nunito", sans-serif; font-weight: 900; }
 [data-look="glitch"] .theme-name { font-family: "Rubik Glitch", monospace; font-weight: 400; }
@@ -2346,14 +2651,21 @@ button:hover:enabled:not(.main) {
 }
 
 /* Scrolling: light interference over the screen, and headings split their colours (Effects.ts). */
+/* Twice the screen's height, with the bands repeating every screen: the interference moves the whole
+   layer (transform), which the GPU does alone. Moving the bands inside it (background-position)
+   repainted the screen on every step and, with the headings below, cut scrolling to 14 fps on a
+   Redmi 9A (e2e/lag.e2e.mjs). */
 .shell::after {
   position: fixed;
-  inset: 0;
+  inset: -50vh 0 auto;
   z-index: 5;
+  height: 200vh;
   background:
     linear-gradient(transparent 18%, color-mix(in srgb, var(--fh-green) 16%, transparent) 18% 19%, transparent 19% 63%,
       color-mix(in srgb, var(--fh-aqua) 14%, transparent) 63% 64.5%, transparent 64.5%),
     repeating-linear-gradient(transparent 0 5px, color-mix(in srgb, var(--fh-green) 5%, transparent) 5px 6px);
+  background-size: 100% 100vh, auto;
+  will-change: transform, opacity;
   opacity: 0;
   transition: opacity 160ms;
   pointer-events: none;
@@ -2364,10 +2676,93 @@ button:hover:enabled:not(.main) {
   animation: interference 300ms steps(3) infinite;
 }
 @keyframes interference {
-  0% { background-position: 0 0, 0 0; transform: translateX(0); }
-  33% { background-position: 0 37vh, 0 2px; transform: translateX(2px); }
-  66% { background-position: 0 -21vh, 0 4px; transform: translateX(-1px); }
+  0% { transform: translate3d(0, 0, 0); }
+  33% { transform: translate3d(2px, 37vh, 0); }
+  66% { transform: translate3d(-1px, -21vh, 0); }
 }
+/* One burst as a scroll starts: repeating it on every heading for the whole scroll repainted them all. */
 [data-scrolling] .shell :is(h1, h2) {
-  animation: chroma 260ms steps(3) infinite;
+  animation: chroma 260ms steps(3);
+}
+
+/* Windows: the app's own title bar (TitleBar.tsx). */
+.window {
+  display: grid;
+  grid-template-rows: 2.1rem minmax(0, 1fr);
+  height: 100%;
+}
+.window-body {
+  min-height: 0;
+}
+.window-body > * {
+  height: 100%;
+}
+.titlebar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  padding: 0 0.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--fh-green) 22%, var(--fh-border));
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--fh-green) 8%, transparent), transparent 40%),
+    var(--fh-surface);
+  user-select: none;
+}
+.titlebar-name {
+  margin: 0;
+  color: var(--fh-text-muted);
+  font-family: var(--fh-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  pointer-events: none;
+}
+.lights {
+  display: flex;
+  gap: 0.5rem;
+}
+/* Rings at rest; the symbol and a fill show on hover or keyboard focus. */
+.light {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 0.8rem;
+  height: 0.8rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1.5px solid var(--tone);
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  transition: background 140ms, color 140ms, box-shadow 140ms;
+}
+.light svg {
+  width: 0.55rem;
+  height: 0.55rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.light.close {
+  --tone: color-mix(in srgb, var(--fh-red) 85%, var(--fh-text));
+}
+.light.minimise {
+  --tone: color-mix(in srgb, #f4b860 80%, var(--fh-green));
+}
+.light.maximise {
+  --tone: var(--fh-green);
+}
+.lights:is(:hover, :focus-within) .light {
+  background: var(--tone);
+  color: var(--fh-surface);
+}
+.light:hover,
+.light:focus-visible {
+  box-shadow: 0 0 10px -1px var(--tone);
+  outline: none;
 }

@@ -21,6 +21,8 @@ export type Conversation = {
   unread: number;
   /** Alerts still make a notification. */
   muted: boolean;
+  /** The animated picture they chose, 0 for none. They send it when they connect. */
+  picture: number;
   last_text: string | null;
   last_alert: AlertKind | null;
   last_place: boolean;
@@ -119,6 +121,8 @@ export type Snapshot = {
   notification_detail: NoteDetail;
   /** Others may find this person by username over the internet. Off unless chosen. */
   findable_by_name: boolean;
+  /** The animated picture chosen, 1 to 10; 0 is none. */
+  picture: number;
   /** The number of digits of the app lock's PIN, if the app is locked with one. */
   app_lock: 4 | 6 | null;
   /** After too many wrong PINs: when the next try may come. 0 means now. */
@@ -187,6 +191,7 @@ export const api = {
   installUpdate: (file: UpdateFile) => invoke<void>("install_update", { file }),
   setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
   addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
+  setPicture: (picture: number) => invoke<Snapshot>("set_picture", { picture }),
   setFindableByName: (enabled: boolean) => invoke<Snapshot>("set_findable_by_name", { enabled }),
   /** The code someone made findable under this username. Can take up to 15 seconds. */
   findByName: (name: string) => invoke<string>("find_by_name", { name }),
@@ -282,6 +287,7 @@ const MESSAGES: Record<string, string> = {
   address_no_answer: "Nothing answered at that address.",
   code_invalid: "That isn't a complete FINAL-HOPE code. Copy the whole code, which starts with FH.",
   code_own: "That is your own code. Enter the other person's code.",
+  picture_unknown: "That picture is not in this version of the app.",
   name_not_found: "Nobody can be found by that username. They may not have allowed it, or their device has not been online since.",
   internet_off: "Turn on the internet connection first.",
   lookup_failed: "The lookup server didn't answer. Check the internet connection and try again.",

@@ -25,6 +25,7 @@ fn main() {
         "set_internet",
         "add_by_code",
         "set_findable_by_name",
+        "set_picture",
         "find_by_name",
         "stop_expecting",
         "connect_to",

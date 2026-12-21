@@ -203,6 +203,8 @@ pub struct Snapshot {
     pub notification_detail: &'static str,
     /// Others may find this person by username over the internet.
     pub findable_by_name: bool,
+    /// The animated picture this person chose, 0 for none. Contacts get it when they next connect.
+    pub picture: u32,
     /// The number of digits of the app lock's PIN, if there is one.
     pub app_lock: Option<u8>,
     /// After too many wrong PINs: when the next try may come. 0 means now.
@@ -320,6 +322,7 @@ impl Node {
             shows_seen: state.core.shows_seen()?,
             notification_detail: state.core.notification_detail()?,
             findable_by_name: state.core.findable_by_name()?,
+            picture: state.core.picture()?,
             app_lock: state.core.app_lock_digits()?,
             app_lock_retry_at_ms: state.core.app_lock_retry_at_ms()?,
             waiting: state.core.unfinished_states()?.len(),
@@ -379,6 +382,12 @@ impl Node {
         state.close_all();
         drop(state);
         self.spawn_name_record();
+        Ok(())
+    }
+
+    pub fn set_picture(&self, picture: u32) -> Result<(), CoreError> {
+        self.state().core.set_picture(picture)?;
+        self.changed();
         Ok(())
     }
 
@@ -1220,6 +1229,7 @@ impl Node {
             username,
             bundle,
             carries,
+            picture,
         }) = channel
             .receiver
             .receive()
@@ -1246,7 +1256,7 @@ impl Node {
             step("dropped: a better link exists, or this route is off");
             return None;
         }
-        let peer = match state.core.meet(channel.peer, &username, bundle, carries) {
+        let peer = match state.core.meet(channel.peer, &username, bundle, carries, picture) {
             Ok(peer) => peer,
             Err(error) => {
                 step(&format!(

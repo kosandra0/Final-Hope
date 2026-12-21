@@ -52,7 +52,8 @@ export function useScrollGlitch(still: boolean) {
     const root = document.documentElement;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
-      root.dataset.scrolling = "true";
+      // Set once per scroll: each change restyles the page.
+      if (root.dataset.scrolling !== "true") root.dataset.scrolling = "true";
       clearTimeout(timer);
       timer = setTimeout(() => delete root.dataset.scrolling, SCROLL_MS);
     };
