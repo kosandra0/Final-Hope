@@ -55,6 +55,8 @@ const INTERNET_PART_BYTES: usize = 16 * 1024;
 /// More packets than this in the window means the other device misbehaves.
 const FLOOD_PACKETS: usize = 2_000;
 const FLOOD_WINDOW: Duration = Duration::from_secs(10);
+/// How many steps of recent connections the console can show.
+const MAX_STEPS: usize = 40;
 
 type Close = Arc<dyn Fn() + Send + Sync>;
 
@@ -117,6 +119,10 @@ struct Shared {
     radio_turn: Mutex<()>,
     on_change: Box<dyn Fn() + Send + Sync>,
     on_news: OnceLock<Box<dyn Fn(News) + Send + Sync>>,
+    /// Steps of recent connections, without names, for the console. Its own lock,
+    /// so it still answers when a step waits for `state`.
+    steps: Mutex<VecDeque<(Instant, String)>>,
+    next_attempt: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -240,6 +246,8 @@ impl Node {
             radio_turn: Mutex::new(()),
             on_change: Box::new(on_change),
             on_news: OnceLock::new(),
+            steps: Mutex::new(VecDeque::new()),
+            next_attempt: std::sync::atomic::AtomicU64::new(1),
         }));
         node.restart_lan()?;
         node.restart_internet()?;
@@ -375,6 +383,9 @@ impl Node {
     }
 
     pub fn console(&self, input: &str) -> Output {
+        if input.trim().eq_ignore_ascii_case("links") {
+            return Output::Text(self.steps());
+        }
         let state = self.state();
         let mut peers: Vec<_> = state
             .links
@@ -995,6 +1006,7 @@ impl Node {
             }
         }
         close();
+        self.step(0, route, opened_by_us, &format!("link {number} ended"));
         {
             let mut state = self.state();
             if state
@@ -1009,6 +1021,35 @@ impl Node {
         self.changed();
     }
 
+    /// Notes one step of a connection for the `links` console command.
+    fn step(&self, attempt: u64, route: Route, opened_by_us: bool, what: &str) {
+        let by = if opened_by_us {
+            "we opened"
+        } else {
+            "they opened"
+        };
+        let mut steps = self.0.steps.lock().unwrap_or_else(PoisonError::into_inner);
+        if steps.len() >= MAX_STEPS {
+            steps.pop_front();
+        }
+        steps.push_back((
+            Instant::now(),
+            format!("#{attempt} {}, {by}: {what}", console::route_name(route)),
+        ));
+    }
+
+    fn steps(&self) -> String {
+        let steps = self.0.steps.lock().unwrap_or_else(PoisonError::into_inner);
+        if steps.is_empty() {
+            return "No connections since the app started.".into();
+        }
+        steps
+            .iter()
+            .map(|(at, what)| format!("{:>6}s ago  {what}", at.elapsed().as_secs()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn join<R: Read>(
         &self,
         reader: R,
@@ -1018,25 +1059,45 @@ impl Node {
         close: &Close,
         ready: impl FnOnce(),
     ) -> Option<(Peer, u64, finalhope_channel::Receiver<R>)> {
+        let attempt = self
+            .0
+            .next_attempt
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let step = |what: &str| self.step(attempt, route, opened_by_us, what);
+        step("started");
         let (identity, hello) = {
             let state = self.state();
             let identity = Arc::clone(&state.core.unlocked().ok()?.identity);
             (identity, state.core.hello().ok()?)
         };
-        let mut channel = connect(reader, writer, &identity, opened_by_us).ok()?;
+        let Ok(mut channel) = connect(reader, writer, &identity, opened_by_us) else {
+            step("the secure handshake failed");
+            return None;
+        };
         if channel.peer == identity.public_key() {
+            step("it was this device itself");
             return None;
         }
-        channel.sender.send(&hello.encode()).ok()?;
-        let Packet::Hello {
+        if channel.sender.send(&hello.encode()).is_err() {
+            step("sending our hello failed");
+            return None;
+        }
+        step("hello sent, waiting for theirs");
+        let Some(Packet::Hello {
             username,
             bundle,
             carries,
-        } = Packet::decode(&channel.receiver.receive().ok()?)?
+        }) = channel
+            .receiver
+            .receive()
+            .ok()
+            .and_then(|bytes| Packet::decode(&bytes))
         else {
+            step("their hello did not come");
             return None;
         };
         ready();
+        step("hello received, waiting for the app");
 
         let mut state = self.state();
         // Of two links opened at the same moment, both sides must keep the same
@@ -1049,12 +1110,19 @@ impl Node {
             || (route == Route::Bluetooth && state.bluetooth_state != BluetoothState::On)
             || (route == Route::Internet && state.internet.is_none())
         {
+            step("dropped: a better link exists, or this route is off");
             return None;
         }
-        let peer = state
-            .core
-            .meet(channel.peer, &username, bundle, carries)
-            .ok()?;
+        let peer = match state.core.meet(channel.peer, &username, bundle, carries) {
+            Ok(peer) => peer,
+            Err(error) => {
+                step(&format!(
+                    "could not save the other device: {}",
+                    error.code()
+                ));
+                return None;
+            }
+        };
         let (out, queue) = sync_channel(OUT_QUEUE);
         let number = state.next_number;
         state.next_number += 1;
@@ -1085,8 +1153,10 @@ impl Node {
         thread::spawn(move || write_packets(sender, &queue, part_bytes, &close));
         if state.pump(&peer.key).is_err() {
             state.links.remove(&peer.key);
+            step("dropped: waiting messages could not be read");
             return None;
         }
+        step(&format!("linked as link {number}"));
         Some((peer, number, channel.receiver))
     }
 

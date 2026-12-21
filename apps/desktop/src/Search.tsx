@@ -87,7 +87,7 @@ export function Results(props: { words: string; snapshot: Snapshot; open: (chat:
         </li>
       ))}
       <li className="muted" role="status">
-        {error ?? (!found ? "Searching…" : names.length + messages.length === 0 ? `Nothing found for “${words}”.` : "")}
+        {error ?? (!found ? "Searching…" : strangers.length + names.length + messages.length === 0 ? `Nothing found for “${words}”.` : "")}
       </li>
     </>
   );

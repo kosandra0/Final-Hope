@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AlertNote, Conversation, Group, GroupMessage, Message, Session, Snapshot } from "./api";
@@ -980,6 +980,10 @@ test("search finds nearby people who are not added yet, and adds them", async ()
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.type(screen.getByRole("searchbox", { name: "Search names and messages" }), "moscow");
-  await userEvent.click(await screen.findByRole("button", { name: "Add moscow_friend" }));
+  const add = await screen.findByRole("button", { name: "Add moscow_friend" });
+  // The search did find someone, so it must not also say it found nothing.
+  await waitFor(() => expect(screen.queryByText("Searching…")).toBeNull());
+  expect(screen.queryByText(/Nothing found/)).toBeNull();
+  await userEvent.click(add);
   expect(added).toEqual([{ id: "n1" }]);
 });

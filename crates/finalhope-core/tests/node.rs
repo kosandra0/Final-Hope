@@ -635,6 +635,31 @@ fn old_messages_can_be_found_and_shown() {
 }
 
 #[test]
+fn the_console_shows_the_steps_of_each_link_without_names() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let say = |device: &Device, command: &str| match device.node.console(command) {
+        finalhope_core::console::Output::Text(text) => text,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(say(&a, "links"), "No connections since the app started.");
+    let wire = link(&a, &b);
+    for (device, by) in [(&a, "we opened"), (&b, "they opened")] {
+        let steps = say(device, "LINKS ");
+        assert!(steps.contains(&format!("WI-FI, {by}: started")), "{steps}");
+        assert!(steps.contains("hello received"), "{steps}");
+        assert!(steps.contains("linked as link"), "{steps}");
+        assert!(
+            !steps.contains("alice") && !steps.contains("bobby"),
+            "{steps}"
+        );
+    }
+    apart(&wire, [&a, &b]);
+    wait("the end of the link to be noted", || {
+        say(&a, "links").contains("ended")
+    });
+}
+
+#[test]
 fn the_console_explains_routes_and_names_nobody_in_diagnostics() {
     let (a, b) = (Device::new("alice"), Device::new("bobby"));
     let (wire, ..) = friends(&a, &b);

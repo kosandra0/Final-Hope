@@ -12,6 +12,7 @@ const HELP: &str = "\
 help        Show this list
 status      Show the state of this app
 peers       Show who is connected now
+links       Show the steps of recent connections, without names
 routes      Show how messages could reach each contact now
 queue       Show how many messages wait, without their content
 transports  Show which connections exist in this version
@@ -38,7 +39,7 @@ pub struct Linked {
     pub carries: bool,
 }
 
-fn route_name(route: Route) -> &'static str {
+pub(crate) fn route_name(route: Route) -> &'static str {
     match route {
         Route::Bluetooth => "BLUETOOTH",
         Route::Internet => "INTERNET",
