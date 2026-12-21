@@ -66,3 +66,17 @@ pub fn save(_: &AppHandle, node: &Node, id: &str, message: &str) -> Result<Strin
     }
     finish(true)
 }
+
+/// Saves bytes made on this device, such as a backup, in Downloads.
+pub fn save_bytes(_: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, CoreError> {
+    use std::io::Write;
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut file = create(name)?;
+    if file.write_all(bytes).and_then(|()| file.sync_all()).is_err() {
+        drop(file);
+        let _ = finish(false);
+        return Err(CoreError::NoSpace);
+    }
+    drop(file);
+    finish(true)
+}

@@ -182,6 +182,8 @@ export const api = {
   sendGroupText: (group: string, text: string) => invoke<void>("send_group_text", { group, text }),
   onChange: (callback: () => void) => listen("changed", callback),
   runConsole: (input: string) => invoke<ConsoleOutput>("run_console", { input }),
+  exportBackup: (passphrase: string) => invoke<string>("export_backup", { passphrase }),
+  restoreBackup: (file: string, passphrase: string) => invoke<Snapshot>("restore_backup", { file, passphrase }),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -192,6 +194,11 @@ const MESSAGES: Record<string, string> = {
   username_must_start_with_letter: "Start with a letter.",
   username_bad_separator: "Don't repeat underscores or end with one.",
   username_reserved: "That name is reserved. Choose another one.",
+  backup_passphrase_short: "Use a passphrase of at least 12 characters.",
+  backup_wrong: "The passphrase is wrong, or the backup was changed. Nothing was restored.",
+  backup_damaged: "This backup is damaged. Nothing was restored.",
+  backup_not_one: "This is not a FINAL-HOPE backup.",
+  backup_newer: "This backup was made by a newer version of FINAL-HOPE. Update the app first.",
   secure_random_unavailable: "This device could not provide secure random data. Restart it and try again.",
   identity_unavailable: "Your identity key could not be saved or opened. Nothing was replaced.",
   storage_newer: "This data was made by a newer version of FINAL-HOPE. Install that version to open it.",

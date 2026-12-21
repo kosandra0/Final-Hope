@@ -4,6 +4,8 @@ fn main() {
         "load",
         "create_profile",
         "rename",
+        "export_backup",
+        "restore_backup",
         "set_reduced_motion",
         "set_background",
         "set_relay",

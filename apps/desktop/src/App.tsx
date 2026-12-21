@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { MakeBackup, RestoreBackup } from "./Backup";
 import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
 import { About } from "./About";
 import { Avatar } from "./Avatar";
@@ -110,6 +111,7 @@ export function App() {
           Public servers then help your devices find each other. They see your internet address, but can't read your
           messages. You can change this at any time.
         </p>
+        <RestoreBackup onDone={setSnapshot} />
       </Notice>
     );
   }
@@ -558,6 +560,10 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           Only the contact or group you are writing to sees it, and only while your devices are connected to each other. What you
           type is not sent before you press Send.
         </p>
+      </section>
+      <section aria-labelledby="backup">
+        <h2 id="backup">Backup</h2>
+        <MakeBackup />
       </section>
       <section aria-labelledby="keep">
         <h2 id="keep">Old messages</h2>

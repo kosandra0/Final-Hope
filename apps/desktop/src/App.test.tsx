@@ -826,3 +826,52 @@ test("a diagnostics report is shown in full before it can be copied", async () =
   expect(writeText).toHaveBeenCalledWith("FINAL-HOPE 1.1.0 on windows x86_64\nWaiting here: 2");
   expect(await screen.findByText("Copied")).toBeTruthy();
 });
+
+test("a backup needs the same passphrase twice and says where it was saved", async () => {
+  const asked: string[] = [];
+  backend({
+    load: () => snapshot(ready),
+    export_backup: ({ passphrase }) => {
+      asked.push(passphrase as string);
+      return "finalhope-backup-2026-12-21.fhb";
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const make = screen.getByRole("button", { name: "Make a backup" });
+  await userEvent.type(screen.getByLabelText("Passphrase"), "short");
+  expect(screen.getAllByRole("alert").some((a) => a.textContent === "Use a passphrase of at least 12 characters.")).toBe(true);
+  await userEvent.type(screen.getByLabelText("Passphrase"), " but now long");
+  await userEvent.type(screen.getByLabelText("The same passphrase again"), "short but now lonG");
+  expect(screen.getAllByRole("alert").some((a) => a.textContent === "The two passphrases are not the same.")).toBe(true);
+  expect((make as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.clear(screen.getByLabelText("The same passphrase again"));
+  await userEvent.type(screen.getByLabelText("The same passphrase again"), "short but now long");
+  await userEvent.click(make);
+  expect(await screen.findByText("Saved in Downloads as finalhope-backup-2026-12-21.fhb")).toBeTruthy();
+  expect(asked).toEqual(["short but now long"]);
+});
+
+test("a backup can be restored instead of making a new identity, and a wrong passphrase is explained", async () => {
+  let tries = 0;
+  backend({
+    load: () => snapshot({ state: "needs_profile" }),
+    restore_backup: ({ file, passphrase }) => {
+      tries++;
+      expect(file).toBe(btoa("sealed"));
+      if (passphrase !== "river lamp seven") throw "backup_wrong";
+      return snapshot(ready);
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Restore from a backup" }));
+  await userEvent.upload(screen.getByLabelText("Backup file"), new File(["sealed"], "x.fhb"));
+  await userEvent.type(screen.getByLabelText("Passphrase"), "wrong words");
+  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByText(/passphrase is wrong, or the backup was changed/)).toBeTruthy();
+  await userEvent.clear(screen.getByLabelText("Passphrase"));
+  await userEvent.type(screen.getByLabelText("Passphrase"), "river lamp seven");
+  await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByRole("button", { name: "Settings" })).toBeTruthy();
+  expect(tries).toBe(2);
+});

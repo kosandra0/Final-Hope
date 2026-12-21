@@ -1509,7 +1509,7 @@ mod tests {
     fn a_backup_restores_identity_and_messages_on_an_empty_device_only() {
         const WORDS: &str = "river lamp seven doors";
         let (_a, alice, _) = device("alice");
-        let (_b, bobby, bobby_peer) = device("bobby");
+        let (_b, _bobby, bobby_peer) = device("bobby");
         alice.add_contact(&bobby_peer).unwrap();
         alice.queue_text(&bobby_peer.key, "kept in the backup").unwrap();
         let file = alice.export_backup(WORDS).unwrap();

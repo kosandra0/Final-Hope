@@ -323,6 +323,27 @@ impl Node {
         self.restart_internet()
     }
 
+    /// A sealed backup of the identity and the messages, for the person to save.
+    pub fn export_backup(&self, passphrase: &str) -> Result<Vec<u8>, CoreError> {
+        self.state().core.export_backup(passphrase)
+    }
+
+    /// On a device without an identity. Every connection starts off again,
+    /// as on a new device, and the person turns on what they want here.
+    pub fn restore_backup(&self, file: &[u8], passphrase: &str) -> Result<(), CoreError> {
+        {
+            let mut state = self.state();
+            state.core.restore_backup(file, passphrase)?;
+            state.core.set_lan_wanted(false)?;
+            state.core.set_internet_wanted(false)?;
+            state.core.set_bluetooth_wanted(false)?;
+            state.core.set_background_wanted(false)?;
+        }
+        self.restart_lan()?;
+        self.restart_internet()?;
+        self.check_bluetooth()
+    }
+
     pub fn rename(&self, username: &str) -> Result<(), CoreError> {
         let mut state = self.state();
         state.core.rename(username)?;

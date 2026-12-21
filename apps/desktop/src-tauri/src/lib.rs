@@ -75,6 +75,38 @@ fn create_profile(state: State<'_, AppState>, username: String) -> Result<Snapsh
     state.change(|node| node.create_profile(&username))
 }
 
+/// Saves the sealed backup in Downloads and returns the name it got.
+#[tauri::command(async)]
+fn export_backup(app: AppHandle, state: State<'_, AppState>, passphrase: String) -> Result<String, Code> {
+    let file = state.with(|node| node.export_backup(&passphrase))?;
+    let day = chrono_free_day();
+    state.with(|_| saver::save_bytes(&app, &format!("finalhope-backup-{day}.fhb"), &file))
+}
+
+/// Today's date as YYYY-MM-DD in UTC, without another dependency.
+fn chrono_free_day() -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() / 86_400) as i64;
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[tauri::command(async)]
+fn restore_backup(state: State<'_, AppState>, file: String, passphrase: String) -> Result<Snapshot, Code> {
+    let file = BASE64_STANDARD.decode(file).map_err(|_| "backup_not_one")?;
+    state.change(|node| node.restore_backup(&file, &passphrase))
+}
+
 #[tauri::command(async)]
 fn rename(state: State<'_, AppState>, username: String) -> Result<Snapshot, Code> {
     state.change(|node| node.rename(&username))
@@ -420,6 +452,8 @@ pub fn run() {
             load,
             create_profile,
             rename,
+            export_backup,
+            restore_backup,
             set_reduced_motion,
             set_background,
             set_relay,

@@ -76,6 +76,19 @@ pub fn save(app: &AppHandle, node: &Node, id: &str, message: &str) -> Result<Str
     Ok(name.to_string_lossy().into_owned())
 }
 
+/// Saves bytes made on this device, such as a backup, under a new name.
+pub fn save_bytes(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<String, CoreError> {
+    use std::io::Write;
+    let (path, mut file) = create(&folder(app)?, name)?;
+    if file.write_all(bytes).and_then(|()| file.sync_all()).is_err() {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(CoreError::NoSpace);
+    }
+    let name = path.file_name().unwrap_or_default();
+    Ok(name.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
