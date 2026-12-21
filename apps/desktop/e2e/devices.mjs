@@ -90,15 +90,18 @@ export async function startWindows(exe, data, webview, scratch) {
   const PORT = 9347;
   const child = spawn(exe, [], { env: { ...process.env, FINALHOPE_TEST_DATA: data, WEBVIEW2_USER_DATA_FOLDER: webview } });
   child.stderr.on("data", (d) => console.log("stderr:", String(d).slice(0, 300)));
-  const app = await attach(PORT).catch((error) => { child.kill(); throw error; });
+  // Ends the app with its WebView2 processes: on Windows, kill() ends only the app itself,
+  // and a WebView left behind keeps the test folders locked.
+  const endTree = () => { try { execFileSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" }); } catch { child.kill(); } };
+  const app = await attach(PORT).catch((error) => { endTree(); throw error; });
   const enter = async () => {
     for (const type of ["keyDown", "keyUp"]) await app.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
   };
   const shot = async (file) => writeFileSync(join(scratch, file), Buffer.from((await app.send("Page.captureScreenshot")).data, "base64"));
   const stop = async () => {
     app.close();
-    const done = new Promise((r) => child.on("exit", r));
-    child.kill();
+    const done = child.exitCode === null ? new Promise((r) => child.on("exit", r)) : Promise.resolve();
+    endTree();
     await done;
     await sleep(1500);
   };
