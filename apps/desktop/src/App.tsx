@@ -1,4 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { DeviceOptions, Updates } from "./Device";
+import logo from "./logo.png";
+import { ThemePicker } from "./Theme";
 import { MakeBackup, RestoreBackup } from "./Backup";
 import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
 import { About } from "./About";
@@ -122,7 +125,7 @@ function Notice({ title, children }: { title: string; children: React.ReactNode 
   return (
     <main className="notice">
       <Field />
-      <p className="brand"><Icon name="Dashboard" />FINAL-HOPE</p>
+      <p className="brand"><img className="logo" src={logo} alt="" width="28" height="28" />FINAL-HOPE</p>
       <h1>{title}</h1>
       {children}
     </main>
@@ -218,7 +221,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
     <div className="shell">
       <Field still={still} own={false} />
       <nav aria-label="Main" style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
-        <p className="brand"><Icon name="Dashboard" />FINAL-HOPE</p>
+        <p className="brand"><img className="logo" src={logo} alt="" width="28" height="28" />FINAL-HOPE</p>
         {VIEWS.map((name) => (
           <button key={name} aria-current={view === name ? "page" : undefined} onClick={() => setView(name)}>
             <Icon name={name} />
@@ -598,7 +601,7 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
       </section>
       {ANDROID && (
         <section aria-labelledby="background">
-          <h2 id="background">Background use</h2>
+          <h2 id="background">Keep running in the background</h2>
           <label className="check">
             <input
               type="checkbox"
@@ -610,13 +613,17 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
                   .then(props.onChange, (code) => setError(errorMessage(code)));
               }}
             />
-            Stay connected while the app is closed
+            Stay connected after the app is closed or swiped away
           </label>
           <p className="muted">
-            Shows a permanent notification and uses more battery. Your phone may still pause the app to save power.
+            Shows a permanent notification and uses more battery. Also lift the battery limits below, or your phone may still
+            stop the app.
           </p>
         </section>
       )}
+      <ThemePicker />
+      <DeviceOptions />
+      <Updates version={props.snapshot.version} />
       {guide ? (
         <Guide close={() => setGuide(false)} />
       ) : (

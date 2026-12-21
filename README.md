@@ -1,3 +1,5 @@
+<p align="center"><img src="website/media/logo.webp" alt="FINAL-HOPE logo: a shield with the letters FH and a message bubble" width="360"></p>
+
 # FINAL-HOPE
 
 A messenger for Windows and Android that also works without the internet. It sends encrypted messages and files to nearby

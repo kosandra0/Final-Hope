@@ -45,12 +45,31 @@ export function Results(props: { words: string; snapshot: Snapshot; open: (chat:
     ...snapshot.groups.map(({ id, name }) => ({ id, name })),
   ];
   const names = chats.filter(({ name }) => name.toLowerCase().includes(words.toLowerCase()));
+  const known = new Set(snapshot.conversations.filter(({ relationship }) => relationship === "added").map(({ id }) => id));
+  const strangers = snapshot.nearby.filter(
+    ({ id, username, short_code }) =>
+      !known.has(id) && (username.toLowerCase().includes(words.toLowerCase()) || short_code.toLowerCase().includes(words.toLowerCase())),
+  );
   const messages = (found ?? []).flatMap((item) => {
     const chat = chats.find(({ id }) => id === item.chat);
     return chat ? [{ ...item, name: chat.name }] : [];
   });
   return (
     <>
+      {strangers.map(({ id, username, short_code }) => (
+        <li key={`near-${id}`} className="stranger">
+          <span className="name wide">
+            <span><Part text={username} words={words} /></span>
+            <span className="muted mono">{short_code} · nearby, not added</span>
+          </span>
+          <button
+            aria-label={`Add ${username}`}
+            onClick={() => void api.addContact(id).then(() => props.open(id), (code) => setError(errorMessage(code)))}
+          >
+            Add
+          </button>
+        </li>
+      ))}
       {names.map(({ id, name }) => (
         <li key={id}>
           <button onClick={() => props.open(id)}><span className="name wide"><span><Part text={name} words={words} /></span></span></button>

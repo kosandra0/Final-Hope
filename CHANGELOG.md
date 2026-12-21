@@ -6,6 +6,15 @@
 - New: the username field says what is wrong while you type, and counts the characters
 - New: console command `diagnostics export` shows the whole report, then lets you copy it
 - Checks run on GitHub for every change
+- New: a new logo, as the app icon on Windows and Android and at the top of the website
+- New: themes in Settings: Signal, Aqua, Glitch, Error and Hacker
+- New: Settings > Updates checks GitHub for a newer version, can check by itself once a day and tell you, and installs it after checking its checksum
+- New: on Android, the app keeps running after it is swiped away, with a setting for notifications and battery limits
+- New: on Windows, "Start with Windows" and "Keep running in the tray when the window is closed"
+- New: search also finds nearby people who aren't contacts yet, with an Add button; group screens can search contacts
+- New: "Share code" sends your contact code to another app
+- New: a player for voice notes that matches the theme, and copy buttons for the links in About
+- Fixed: the "Looking for GPS" panel no longer covers the chat
 
 ## 1.1.0 (2026-12-21)
 

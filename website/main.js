@@ -1,3 +1,14 @@
+/* Themes: the same five looks as the app. Kept in this browser only. */
+const THEMES = ["signal", "aqua", "glitch", "error", "hacker"];
+const css = () => getComputedStyle(document.documentElement);
+const signalRgb = () => css().getPropertyValue("--signal-rgb").trim() || "61,240,138";
+const ink = () => css().getPropertyValue("--ink").trim() || "#e3f7ea";
+{
+  let saved = "signal";
+  try { saved = localStorage.getItem("finalhope-theme") || "signal"; } catch {}
+  document.documentElement.dataset.theme = THEMES.includes(saved) ? saved : "signal";
+}
+
 "use strict";
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (id) => document.getElementById(id);
@@ -45,6 +56,8 @@ function decode(element, text, ms) {
     locked = new Float64Array(columns * rows);
     atlas = new Map();
   }
+  // A new theme draws new tiles.
+  addEventListener("themechange", () => { atlas = new Map(); if (calm) draw(0, 0); });
   function glyph(char, level) {
     const key = char + level;
     let tile = atlas.get(key);
@@ -55,7 +68,7 @@ function decode(element, text, ms) {
       p.font = `${level > 7 ? 700 : 400} ${cell * 0.74 * scale}px "Martian Mono", Consolas, monospace`;
       p.textAlign = "center";
       p.textBaseline = "middle";
-      p.fillStyle = level > 8 ? "#e3f7ea" : `rgba(61,240,138,${0.19 + (level / LEVELS) * 0.81})`;
+      p.fillStyle = level > 8 ? ink() : `rgba(${signalRgb()},${0.19 + (level / LEVELS) * 0.81})`;
       p.fillText(char, tile.width / 2, tile.height / 2);
       atlas.set(key, tile);
     }
@@ -122,10 +135,12 @@ function decode(element, text, ms) {
       paint.drawImage(glyph(chars[i], level), (x + dx) * scale, (y + dy) * scale);
     }
   }
+  // Touch screens are mostly phones: about 30 frames a second keeps scrolling smooth there.
+  const busy = matchMedia("(pointer: coarse)").matches ? 30 : 12;
   function loop(now) {
     frame = 0;
     // Full speed only while something moves.
-    if (now - last > (ripples.length || waves.length ? 12 : 60)) { draw(now, Math.min(50, now - last)); last = now; }
+    if (now - last > (ripples.length || waves.length ? busy : 60)) { draw(now, Math.min(50, now - last)); last = now; }
     run();
   }
   function run() {
@@ -151,7 +166,8 @@ function decode(element, text, ms) {
   // Listens on the whole section, so the ripples also follow the pointer over the text.
   let trail;
   canvas.parentElement.addEventListener("pointermove", (event) => {
-    if (calm) return;
+    // A finger moving on a phone is scrolling: ripples there only cost frames.
+    if (calm || event.pointerType !== "mouse") return;
     const box = canvas.getBoundingClientRect();
     const x = event.clientX - box.left, y = event.clientY - box.top;
     if (trail && Math.hypot(x - trail.x, y - trail.y) < 26) return;
@@ -371,8 +387,8 @@ if (!calm) {
   };
   addEventListener("resize", size);
   size();
-  addEventListener("pointerdown", ({ clientX: x, clientY: y }) => {
-    for (let i = 0; i < 22; i++) {
+  addEventListener("pointerdown", ({ clientX: x, clientY: y, pointerType }) => {
+    for (let i = 0; i < (pointerType === "mouse" ? 22 : 9); i++) {
       const way = Math.random() * Math.PI * 2, speed = 0.08 + Math.random() * 0.34;
       shards.push({ x, y, dx: Math.cos(way) * speed, dy: Math.sin(way) * speed, char: anyGlyph(), life: 1, ms: 450 + Math.random() * 500 });
     }
@@ -428,4 +444,50 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     button.textContent = ok ? "Copied" : "Select it and copy by hand";
     setTimeout(() => { button.textContent = "Copy fingerprint"; }, 2500);
   });
+}
+
+/* Version history: one tab for each system. Arrow keys move between them. */
+{
+  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+  const choose = (tab) => {
+    for (const one of tabs) {
+      const on = one === tab;
+      one.setAttribute("aria-selected", String(on));
+      one.tabIndex = on ? 0 : -1;
+      document.getElementById(one.getAttribute("aria-controls")).hidden = !on;
+    }
+  };
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => choose(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+      choose(next);
+      next.focus();
+    });
+  }
+}
+
+/* The theme button cycles through the looks. */
+{
+  const button = document.getElementById("theme");
+  const show = () => { button.textContent = `◐ ${document.documentElement.dataset.theme}`; button.setAttribute("aria-label", `Theme: ${document.documentElement.dataset.theme}. Change`); };
+  show();
+  button.addEventListener("click", () => {
+    const next = THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % THEMES.length];
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("finalhope-theme", next); } catch {}
+    show();
+    dispatchEvent(new Event("themechange"));
+  });
+}
+
+/* The logo video has no sound. With reduced motion it stays on its first picture. */
+{
+  const video = document.querySelector(".logo-video");
+  if (video) {
+    video.muted = true;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { video.removeAttribute("autoplay"); video.pause(); }
+  }
 }

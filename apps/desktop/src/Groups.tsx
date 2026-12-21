@@ -24,6 +24,8 @@ export function NewGroup(props: {
   const people = props.snapshot.conversations.filter(({ relationship }) => relationship === "added");
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const shown = people.filter(({ username }) => username.toLowerCase().includes(filter.trim().toLowerCase()));
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -52,7 +54,18 @@ export function NewGroup(props: {
         <fieldset>
           <legend>Invite</legend>
           {people.length === 0 && <p className="muted">You have no contacts yet. Add someone from the dashboard first.</p>}
-          {people.map(({ id, username }) => (
+          {people.length > 0 && (
+            <input
+              type="search"
+              aria-label="Find people to invite"
+              placeholder="Find people"
+              value={filter}
+              autoComplete="off"
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          )}
+          {people.length > 0 && shown.length === 0 && <p className="muted">Nobody called "{filter.trim()}" among your contacts.</p>}
+          {shown.map(({ id, username }) => (
             <label key={id} className="check">
               <input
                 type="checkbox"
@@ -130,9 +143,11 @@ export function GroupChat(props: {
   const others = group.members.filter(({ ourselves }) => !ourselves);
   const reachable = others.filter(({ joined, contact }) => joined && contact);
   const unreachable = others.filter(({ joined, contact }) => joined && !contact);
-  const invitable = snapshot.conversations.filter(
+  const [filter, setFilter] = useState("");
+  const allInvitable = snapshot.conversations.filter(
     ({ id, relationship }) => relationship === "added" && !group.members.some((member) => member.id === id),
   );
+  const invitable = allInvitable.filter(({ username }) => username.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
     <section className="chat" aria-label={`Group ${group.name}`}>
@@ -161,6 +176,16 @@ export function GroupChat(props: {
       {group.members.length > 0 && group.status !== "left" && (
         <details>
           <summary>People in this group</summary>
+          {group.owned && inside && allInvitable.length > 3 && (
+            <input
+              type="search"
+              aria-label="Find contacts to invite"
+              placeholder="Find contacts to invite"
+              value={filter}
+              autoComplete="off"
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          )}
           <ul className="people">
             {group.members.map((member) => (
               <li key={member.id}>

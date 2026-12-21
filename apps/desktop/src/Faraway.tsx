@@ -17,6 +17,18 @@ export function Faraway({ snapshot, onChange }: { snapshot: Snapshot; onChange: 
     }
   }
 
+  /** The system's own share sheet: on the PC, or through Android when the page has none. */
+  async function share() {
+    const text = `Add me on FINAL-HOPE, an encrypted messenger that works without an account. My code:\n${own}\nGet the app: https://kosandra0.github.io/Final-Hope/`;
+    try {
+      if (navigator.share) await navigator.share({ title: "My FINAL-HOPE code", text });
+      else await api.shareText(text);
+      setNote("");
+    } catch (reason) {
+      if ((reason as Error)?.name !== "AbortError") void copy();
+    }
+  }
+
   async function add() {
     setError(undefined);
     setNote("");
@@ -39,6 +51,7 @@ export function Faraway({ snapshot, onChange }: { snapshot: Snapshot; onChange: 
       <div className="code">
         <input id="own-code" className="mono" value={own} readOnly onFocus={(event) => event.target.select()} />
         <button onClick={() => void copy()}>Copy code</button>
+        <button className="main" onClick={() => void share()} disabled={!own}>Share code</button>
       </div>
       <span role="status" className="saved">{note}</span>
       <form

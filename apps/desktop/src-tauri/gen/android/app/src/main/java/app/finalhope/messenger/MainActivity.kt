@@ -23,6 +23,7 @@ class MainActivity : TauriActivity() {
     super.onStart()
     Background.visible = true
     Background.clearMessages(this)
+    Background.askToNotify(this)
     multicastLock.acquire()
   }
 

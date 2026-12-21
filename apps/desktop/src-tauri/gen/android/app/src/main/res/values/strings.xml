@@ -7,4 +7,6 @@
     <string name="note_new_message">New message</string>
     <string name="note_alert">Emergency alert from a contact</string>
     <string name="note_running">Staying connected to devices nearby</string>
+    <string name="channel_updates">Updates</string>
+    <string name="note_update">Version %1$s is ready. Open Settings to install it.</string>
 </resources>

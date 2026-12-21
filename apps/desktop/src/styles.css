@@ -21,6 +21,8 @@
   --fh-green: #3ddc84;
   --fh-green-dim: #12402a;
   --fh-blue: #5cc8f8;
+  --fh-aqua: #4de1ff;
+  --fh-glow: rgb(77 225 255 / 0.22);
   --fh-amber: #f4b860;
   --fh-red: #ff7b7b;
   --fh-focus: #a3e635;
@@ -467,10 +469,27 @@ textarea {
   padding: 0.6rem 0.8rem;
   color: inherit;
   font: inherit;
-  background: var(--fh-surface);
+  background:
+    linear-gradient(90deg, rgb(61 220 132 / 0.07), transparent 2.5rem),
+    var(--fh-bg);
   border: 1px solid var(--fh-control-border);
-  border-radius: 8px;
-  transition: border-color 150ms;
+  border-radius: 10px;
+  caret-color: var(--fh-green);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03), inset 0 -2px 0 rgb(61 220 132 / 0.12);
+  transition:
+    border-color 220ms var(--fh-ease),
+    box-shadow 220ms var(--fh-ease),
+    background-color 220ms var(--fh-ease);
+}
+select:focus,
+input:not([type="checkbox"], [type="radio"]):focus,
+textarea:focus {
+  border-color: var(--fh-aqua);
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--fh-glow),
+    0 0 18px rgb(61 220 132 / 0.12),
+    inset 0 -2px 0 var(--fh-green);
 }
 select,
 input:not([type="checkbox"], [type="radio"]) {
@@ -548,12 +567,111 @@ form button {
   max-width: 44rem;
 }
 .settings section {
-  margin-bottom: 1.75rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 1px solid var(--fh-border);
+  position: relative;
+  margin-bottom: 1.1rem;
+  padding: 1.1rem 1.2rem 1.2rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, rgb(61 220 132 / 0.06), transparent 40%),
+    linear-gradient(315deg, rgb(77 225 255 / 0.05), transparent 45%),
+    var(--fh-surface);
+  transition:
+    border-color 260ms var(--fh-ease),
+    box-shadow 260ms var(--fh-ease);
+  animation: panel-in 380ms var(--fh-ease) both;
+}
+.settings section:nth-of-type(2) { animation-delay: 40ms; }
+.settings section:nth-of-type(3) { animation-delay: 80ms; }
+.settings section:nth-of-type(4) { animation-delay: 120ms; }
+.settings section:nth-of-type(n + 5) { animation-delay: 160ms; }
+/* Corner marks, like the frame of a terminal window. */
+.settings section::before,
+.settings section::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  transition: width 260ms var(--fh-ease), height 260ms var(--fh-ease);
+}
+.settings section::before {
+  top: -1px;
+  left: -1px;
+  border-top: 2px solid var(--fh-green);
+  border-left: 2px solid var(--fh-green);
+  border-top-left-radius: 14px;
+}
+.settings section::after {
+  right: -1px;
+  bottom: -1px;
+  border-right: 2px solid var(--fh-aqua);
+  border-bottom: 2px solid var(--fh-aqua);
+  border-bottom-right-radius: 14px;
+}
+.settings section:hover,
+.settings section:focus-within {
+  border-color: rgb(77 225 255 / 0.35);
+  box-shadow: 0 0 0 1px rgb(61 220 132 / 0.08), 0 10px 30px -18px rgb(77 225 255 / 0.5);
+}
+.settings section:hover::before,
+.settings section:hover::after,
+.settings section:focus-within::before,
+.settings section:focus-within::after {
+  width: 28px;
+  height: 28px;
+}
+.settings section h2 {
+  margin-top: 0;
+}
+.settings section h2::before {
+  content: "> ";
+  color: var(--fh-green);
 }
 .settings section:last-child {
-  border: 0;
+  margin-bottom: 0;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+}
+main[data-view] {
+  animation: screen-in 300ms var(--fh-ease);
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.system-row,
+.reach li {
+  transition:
+    border-color 220ms var(--fh-ease),
+    transform 220ms var(--fh-ease),
+    box-shadow 220ms var(--fh-ease);
+}
+.system-row:hover,
+.reach li:hover {
+  border-color: rgb(77 225 255 / 0.4);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -12px var(--fh-aqua);
+}
+.update-ready {
+  border-color: var(--fh-green);
+  animation: wobble 700ms var(--fh-ease) 1;
+}
+/* A small, satisfying wobble when something switches on. */
+input[type="checkbox"]:checked {
+  animation: wobble 420ms var(--fh-ease);
+}
+@keyframes wobble {
+  0%, 100% { transform: none; }
+  25% { transform: rotate(-4deg) scale(1.08); }
+  55% { transform: rotate(3deg) scale(0.98); }
+  80% { transform: rotate(-1deg); }
 }
 .settings .check {
   flex-direction: row-reverse;
@@ -905,10 +1023,147 @@ button.urgent:hover:enabled {
   overflow-wrap: anywhere;
 }
 .sound {
-  display: block;
-  width: min(20rem, 100%);
-  height: 3rem;
-  margin: 0.35rem 0;
+  display: none;
+}
+.system-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 0.6rem;
+  background: var(--fh-surface);
+}
+.system-row p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+.system-row p.ok {
+  color: var(--fh-green);
+}
+.system-row p.warning {
+  color: var(--fh-amber);
+}
+.reach {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.reach li {
+  display: grid;
+  grid-template-columns: 1.5rem 6.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.35rem 0.3rem 0.7rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 0.6rem;
+  background: var(--fh-surface);
+}
+.reach .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: var(--fh-green);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.reach .place {
+  font-weight: 600;
+}
+.reach .handle {
+  overflow: hidden;
+  font-size: 0.8rem;
+  color: var(--fh-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 30rem) {
+  .reach li {
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  }
+  .reach .handle {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .reach button {
+    grid-row: 1 / span 2;
+    grid-column: 3;
+  }
+}
+.player {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(22rem, 100%);
+  margin: 0.4rem 0;
+  padding: 0.45rem 0.6rem 0.45rem 0.45rem;
+  border: 1px solid var(--fh-green-dim);
+  border-radius: 0.6rem;
+  background:
+    repeating-linear-gradient(0deg, rgb(61 220 132 / 0.04) 0 1px, transparent 1px 3px),
+    var(--fh-bg);
+  box-shadow: inset 0 0 0 1px rgb(61 220 132 / 0.06);
+}
+.player .play {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border-color: var(--fh-green);
+  border-radius: 50%;
+  color: var(--fh-green);
+  background: var(--fh-green-dim);
+}
+.player .play svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: currentColor;
+}
+.player .bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 2.5rem;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+.player .bar {
+  flex: 1;
+  min-height: 3px;
+  border-radius: 1px;
+  background: var(--fh-control-border);
+  opacity: 0.55;
+  transition: background 120ms linear, opacity 120ms linear;
+}
+.player .bar.on {
+  background: var(--fh-green);
+  opacity: 1;
+  box-shadow: 0 0 6px rgb(61 220 132 / 0.45);
+}
+.player.playing .bar.on {
+  animation: bar-flicker 900ms steps(2, end) infinite;
+  animation-delay: calc(var(--i) * -37ms);
+}
+.player .time {
+  min-width: 5.5rem;
+  font-size: 0.75rem;
+  color: var(--fh-green);
+  text-align: right;
+  letter-spacing: 0.02em;
+}
+.player.playing .time {
+  text-shadow: 1px 0 rgb(92 200 248 / 0.6), -1px 0 rgb(255 123 123 / 0.45);
+}
+@keyframes bar-flicker {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
 }
 .picture {
   display: block;
@@ -1000,6 +1255,19 @@ button.urgent:hover:enabled {
 }
 .extras button:hover:enabled {
   color: var(--fh-text);
+}
+.chat > .share {
+  flex: 0 0 auto;
+  max-height: 55%;
+  overflow: auto;
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 0.75rem;
+  background: var(--fh-surface);
+}
+.chat > .share > button {
+  margin-bottom: 0.5rem;
 }
 .chat .stacked {
   display: block;
@@ -1406,4 +1674,178 @@ button:hover:enabled:not(.main) {
     min-height: 3rem;
     padding-block: 0.8rem;
   }
+}
+.settings section > button + .check {
+  margin-top: 0.9rem;
+}
+
+/* Themes. Each sets the colours, then adds one effect of its own. */
+:root {
+  --fh-field: #3ddc84;
+  --fh-field-2: #3ddc84;
+}
+:root[data-theme="aqua"] {
+  --fh-green: #3ef0b0;
+  --fh-green-dim: #0f3f3a;
+  --fh-focus: #4de1ff;
+  --fh-bg: #061016;
+  --fh-surface: #0b1a22;
+  --fh-surface-raised: #11252f;
+  --fh-border: #1f3c48;
+  --fh-field: #3ef0b0;
+  --fh-field-2: #4de1ff;
+  accent-color: #4de1ff;
+}
+:root[data-theme="glitch"] {
+  --fh-green: #4de1ff;
+  --fh-green-dim: #3a1240;
+  --fh-aqua: #ff4fd8;
+  --fh-glow: rgb(255 79 216 / 0.25);
+  --fh-focus: #ff4fd8;
+  --fh-bg: #0a0710;
+  --fh-surface: #130e1c;
+  --fh-surface-raised: #1c1428;
+  --fh-border: #3a2850;
+  --fh-field: #4de1ff;
+  --fh-field-2: #ff4fd8;
+  accent-color: #ff4fd8;
+}
+:root[data-theme="error"] {
+  --fh-green: #ff6b5b;
+  --fh-green-dim: #3d1410;
+  --fh-aqua: #f4b860;
+  --fh-glow: rgb(244 184 96 / 0.25);
+  --fh-focus: #f4b860;
+  --fh-bg: #0f0707;
+  --fh-surface: #1a0d0c;
+  --fh-surface-raised: #241311;
+  --fh-border: #4a2420;
+  --fh-field: #ff6b5b;
+  --fh-field-2: #f4b860;
+  accent-color: #ff6b5b;
+}
+:root[data-theme="hacker"] {
+  --fh-green: #39ff6a;
+  --fh-green-dim: #06300f;
+  --fh-aqua: #39ff6a;
+  --fh-glow: rgb(57 255 106 / 0.25);
+  --fh-bg: #000;
+  --fh-surface: #030a04;
+  --fh-surface-raised: #071208;
+  --fh-border: #0f3a17;
+  --fh-control-border: #1d6b2c;
+  --fh-text: #b9ffc9;
+  --fh-text-muted: #5fbf76;
+  --fh-field: #39ff6a;
+  --fh-field-2: #39ff6a;
+  accent-color: #39ff6a;
+}
+/* Hacker: everything in the terminal font, with a soft phosphor glow. */
+:root[data-theme="hacker"] body {
+  font-family: var(--fh-mono);
+}
+:root[data-theme="hacker"] :is(h1, h2, b, button.main) {
+  text-shadow: 0 0 8px rgb(57 255 106 / 0.55);
+}
+/* Glitch: headings split into two colours and twitch now and then. */
+:root[data-theme="glitch"] :is(h1, h2) {
+  text-shadow: -2px 0 #ff4fd8, 2px 0 #4de1ff;
+  animation: twitch 4.5s steps(1) infinite;
+}
+@keyframes twitch {
+  0%, 92%, 100% { transform: none; }
+  93% { transform: translate(2px, -1px) skewX(-6deg); }
+  95% { transform: translate(-2px, 1px); }
+  97% { transform: translate(1px, 0) skewX(4deg); }
+}
+/* Error: warning stripes along the edge of each panel, and a slow alarm pulse. */
+:root[data-theme="error"] .settings section {
+  background:
+    repeating-linear-gradient(-45deg, rgb(255 107 91 / 0.1) 0 8px, transparent 8px 16px) left / 5px 100% no-repeat,
+    var(--fh-surface);
+}
+:root[data-theme="error"] .shell > nav .state[data-on="true"]::before,
+:root[data-theme="error"] button.main {
+  animation: alarm 2.4s ease-in-out infinite;
+}
+@keyframes alarm {
+  50% { box-shadow: 0 0 0 4px rgb(255 107 91 / 0.18); }
+}
+/* Aqua: buttons wiggle gently when pressed. */
+:root[data-theme="aqua"] button:active:enabled {
+  animation: wiggle 300ms var(--fh-ease);
+}
+@keyframes wiggle {
+  25% { transform: rotate(-2deg) scale(0.98); }
+  60% { transform: rotate(1.5deg) scale(0.99); }
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+.theme-card {
+  position: relative;
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.75rem;
+  border: 1px solid var(--fh-border);
+  border-radius: 12px;
+  background: var(--fh-bg);
+  cursor: pointer;
+  transition: border-color 220ms var(--fh-ease), transform 220ms var(--fh-ease), box-shadow 220ms var(--fh-ease);
+}
+.theme-card:hover {
+  transform: translateY(-2px);
+}
+.theme-card input {
+  position: absolute;
+  opacity: 0;
+}
+.theme-card:has(input:checked) {
+  border-color: var(--fh-green);
+  box-shadow: 0 0 0 2px var(--fh-glow);
+  animation: wobble 420ms var(--fh-ease);
+}
+.theme-card:has(input:focus-visible) {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+.theme-card .muted {
+  font-size: 0.75rem;
+}
+.theme-name {
+  font-weight: 600;
+}
+.swatch {
+  display: flex;
+  gap: 4px;
+}
+.swatch i {
+  width: 1.4rem;
+  height: 0.5rem;
+  border-radius: 3px;
+}
+[data-look="signal"] .swatch i:nth-child(1) { background: #3ddc84; }
+[data-look="signal"] .swatch i:nth-child(2) { background: #12402a; }
+[data-look="signal"] .swatch i:nth-child(3) { background: #0e1720; }
+[data-look="aqua"] .swatch i:nth-child(1) { background: #3ef0b0; }
+[data-look="aqua"] .swatch i:nth-child(2) { background: #4de1ff; }
+[data-look="aqua"] .swatch i:nth-child(3) { background: #0b1a22; }
+[data-look="glitch"] .swatch i:nth-child(1) { background: #4de1ff; }
+[data-look="glitch"] .swatch i:nth-child(2) { background: #ff4fd8; }
+[data-look="glitch"] .swatch i:nth-child(3) { background: #130e1c; }
+[data-look="error"] .swatch i:nth-child(1) { background: #ff6b5b; }
+[data-look="error"] .swatch i:nth-child(2) { background: #f4b860; }
+[data-look="error"] .swatch i:nth-child(3) { background: #1a0d0c; }
+[data-look="hacker"] .swatch i:nth-child(1) { background: #39ff6a; }
+[data-look="hacker"] .swatch i:nth-child(2) { background: #06300f; }
+[data-look="hacker"] .swatch i:nth-child(3) { background: #000; }
+:root[data-theme="hacker"] .shell > nav {
+  font-family: "Schibsted Grotesk", system-ui, sans-serif;
+}
+.brand .logo {
+  border-radius: 7px;
+  box-shadow: 0 0 10px rgb(61 220 132 / 0.35);
 }

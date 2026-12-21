@@ -47,7 +47,7 @@ try {
   check("no notification while on screen", messageNotes().length === 0);
   check("no background notification unless asked", notes().length === 0);
   await phone.press("Settings");
-  await phone.pressLabel("Stay connected while the app is closed");
+  await phone.pressLabel("Stay connected after the app is closed or swiped away");
   check("turning it on shows the permanent notification", await until(() => notes().length === 1, 5));
   phone.shot("b1-setting.png");
 

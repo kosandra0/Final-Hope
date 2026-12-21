@@ -51,6 +51,14 @@
     "allow-group-messages",
     "allow-send-group-text",
     "allow-run-console",
+    "allow-system-options",
+    "allow-open-system",
+    "allow-set-starts-with-windows",
+    "allow-set-stays-in-tray",
+    "allow-set-checks-updates",
+    "allow-check-update",
+    "allow-install-update",
+    "allow-share-text",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

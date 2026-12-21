@@ -31,7 +31,8 @@ export function Field({ still = false, own = true }: { still?: boolean; own?: bo
     const draw = (now: number) => {
       paint.clearRect(0, 0, element.width, element.height);
       paint.font = '13px "Martian Mono", Consolas, monospace';
-      paint.fillStyle = "#3ddc84";
+      const look = getComputedStyle(document.documentElement);
+      const colours = [look.getPropertyValue("--fh-field").trim() || "#3ddc84", look.getPropertyValue("--fh-field-2").trim() || "#3ddc84"];
       const reach = Math.hypot(element.width, element.height);
       waves = waves.filter(({ start }) => now - start < WAVE_MS);
       glyphs.forEach((glyph, index) => {
@@ -50,6 +51,7 @@ export function Field({ still = false, own = true }: { still?: boolean; own?: bo
           if (Math.random() < 0.3) glyphs[index] = anyGlyph();
         }
         paint.globalAlpha = light;
+        paint.fillStyle = colours[index % 5 === 0 ? 1 : 0]!;
         paint.fillText(glyph, x, y);
       });
     };

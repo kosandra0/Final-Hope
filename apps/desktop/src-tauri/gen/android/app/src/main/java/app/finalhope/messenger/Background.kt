@@ -10,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -24,6 +27,8 @@ object Background {
   private const val MESSAGES = "messages"
   private const val RUNNING = "running"
   private const val ALERTS = "alerts"
+  private const val UPDATES = "updates"
+  private const val UPDATE_NOTE = 4
   private const val MESSAGE_NOTE = 1
   private const val ALERT_NOTE = 3
   const val RUNNING_NOTE = 2
@@ -67,6 +72,29 @@ object Background {
     }
   }
 
+  /** Opens Android's share sheet with a short text, such as a contact code. */
+  @JvmStatic
+  fun share(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val activity = activity.get()
+    if (activity != null) activity.runOnUiThread { activity.startActivity(chooser) } else context.startActivity(chooser)
+  }
+
+  /** Says that a newer version can be installed from Settings. */
+  @JvmStatic
+  fun updateReady(context: Context, version: String) {
+    val note =
+      builder(context, UPDATES, R.string.note_update)
+        .setContentText(context.getString(R.string.note_update, version))
+        .setAutoCancel(true)
+    try {
+      NotificationManagerCompat.from(context).notify(UPDATE_NOTE, note.build())
+    } catch (_: SecurityException) {
+      // The person does not want notifications.
+    }
+  }
+
   fun clearMessages(context: Context) =
     NotificationManagerCompat.from(context).run {
       cancel(MESSAGE_NOTE)
@@ -82,6 +110,7 @@ object Background {
         when (channel) {
           ALERTS -> R.string.channel_alerts to NotificationManager.IMPORTANCE_HIGH
           MESSAGES -> R.string.channel_messages to NotificationManager.IMPORTANCE_HIGH
+          UPDATES -> R.string.channel_updates to NotificationManager.IMPORTANCE_DEFAULT
           else -> R.string.channel_running to NotificationManager.IMPORTANCE_LOW
         }
       context
@@ -102,7 +131,43 @@ object Background {
       .setContentIntent(open)
   }
 
-  private fun askToNotify(context: Context) {
+  /** Whether Android shows this app's notifications at all. */
+  @JvmStatic
+  fun notificationsAllowed(context: Context): Boolean =
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+  /** Whether Android's battery saving leaves this app alone. */
+  @JvmStatic
+  fun unrestricted(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+      context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+  /** 0: this app's notification settings. 1: Android's question about battery limits. */
+  @JvmStatic
+  fun openSettings(context: Context, which: Int) {
+    val intent =
+      when {
+        which == 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+          Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+        which == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+          Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+      }
+    val activity = activity.get()
+    try {
+      if (activity != null) activity.runOnUiThread { activity.startActivity(intent) }
+      else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: RuntimeException) {
+      // Some phones have no such screen; the app details screen always exists.
+      context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
+  }
+
+  /** Asked once when the app opens, so messages can be announced while it is closed. */
+  fun askToNotify(context: Context) {
     val activity = activity.get()
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || asked || activity == null) return
     val permission = Manifest.permission.POST_NOTIFICATIONS

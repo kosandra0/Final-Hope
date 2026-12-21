@@ -48,6 +48,14 @@ fn main() {
         "group_messages",
         "send_group_text",
         "run_console",
+        "system_options",
+        "open_system",
+        "set_starts_with_windows",
+        "set_stays_in_tray",
+        "set_checks_updates",
+        "check_update",
+        "install_update",
+        "share_text",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to prepare the Tauri build");

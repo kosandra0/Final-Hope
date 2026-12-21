@@ -8,6 +8,11 @@ mod protector;
 #[cfg_attr(not(target_os = "android"), path = "saver_desktop.rs")]
 #[cfg_attr(target_os = "android", path = "saver_android.rs")]
 mod saver;
+mod updates;
+#[cfg(target_os = "android")]
+mod updater_android;
+#[cfg(windows)]
+mod desktop_windows;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -18,7 +23,7 @@ mod bluetooth_android;
 #[cfg(target_os = "android")]
 mod location_android;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use finalhope_core::{
@@ -171,6 +176,227 @@ fn bluetooth_needs() -> Option<&'static str> {
     return bluetooth_android::needs();
     #[cfg(not(target_os = "android"))]
     None
+}
+
+/// Choices that belong to the device rather than to the profile. `None`: not on this system.
+#[derive(serde::Serialize)]
+struct SystemOptions {
+    notifications: Option<bool>,
+    unrestricted: Option<bool>,
+    starts_with_windows: Option<bool>,
+    stays_in_tray: Option<bool>,
+    checks_updates: Option<bool>,
+}
+
+/// Where the device's own choices are kept.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Folder(Option<PathBuf>);
+
+#[tauri::command(async)]
+fn system_options(folder: State<'_, Folder>) -> SystemOptions {
+    let checks_updates = folder.0.as_deref().map(updates::checks_by_itself);
+    #[cfg(target_os = "android")]
+    return SystemOptions {
+        notifications: background_android::notifications_allowed(),
+        unrestricted: background_android::unrestricted(),
+        starts_with_windows: None,
+        stays_in_tray: None,
+        checks_updates,
+    };
+    #[cfg(windows)]
+    return SystemOptions {
+        notifications: None,
+        unrestricted: None,
+        starts_with_windows: Some(desktop_windows::starts_with_windows()),
+        stays_in_tray: folder.0.as_deref().map(desktop_windows::stays_in_tray),
+        checks_updates,
+    };
+    #[cfg(not(any(windows, target_os = "android")))]
+    SystemOptions { notifications: None, unrestricted: None, starts_with_windows: None, stays_in_tray: None, checks_updates }
+}
+
+#[tauri::command(async)]
+fn set_checks_updates(app: AppHandle, folder: State<'_, Folder>, enabled: bool) -> Result<(), Code> {
+    let place = folder.0.as_deref().ok_or("storage_unavailable")?;
+    if !updates::set_checks_by_itself(place, enabled) {
+        return Err("not_possible");
+    }
+    if enabled {
+        look_for_updates(app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<updates::Update, Code> {
+    updates::check(&app.package_info().version.to_string()).await
+}
+
+/// Downloads the file, checks it, and hands it to the system's installer.
+#[tauri::command]
+async fn install_update(app: AppHandle, file: updates::Asset) -> Result<(), Code> {
+    #[cfg(target_os = "android")]
+    let folder = updater_android::folder().ok_or("storage_unavailable")?;
+    #[cfg(not(target_os = "android"))]
+    let folder = std::env::temp_dir().join("finalhope-update");
+    let path = updates::fetch(&file, &folder).await?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = &app;
+        updater_android::install(&path);
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new(&path).spawn().map_err(|_| "not_possible")?;
+        app.exit(0);
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    let _ = (app, path);
+    Ok(())
+}
+
+/// With the person's permission, looks once a day and announces a newer version.
+fn look_for_updates(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let Some(folder) = app.try_state::<Folder>().and_then(|folder| folder.0.clone()) else { return };
+            if !updates::checks_by_itself(&folder) {
+                return;
+            }
+            if updates::due(&folder) {
+                let mine = app.package_info().version.to_string();
+                if let Ok(update) = updates::check(&mine).await {
+                    updates::looked(&folder);
+                    if update.newer {
+                        let _ = app.emit("update", &update);
+                        #[cfg(target_os = "android")]
+                        background_android::update_ready(&update.version);
+                        #[cfg(windows)]
+                        draw_attention(&app, News::Message);
+                    }
+                }
+            }
+            tokio_sleep(Duration::from_secs(60 * 60)).await;
+        }
+    });
+}
+
+async fn tokio_sleep(time: Duration) {
+    // A blocking thread, so the app needs no timer of its own.
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(time)).await;
+}
+
+/// Opens a system screen: "notifications" or "battery" on Android.
+#[tauri::command(async)]
+fn open_system(which: String) -> Result<(), Code> {
+    #[cfg(target_os = "android")]
+    {
+        let screen = match which.as_str() {
+            "notifications" => 0,
+            "battery" => 1,
+            _ => return Err("not_possible"),
+        };
+        background_android::open_settings(screen);
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = which;
+        Err("not_possible")
+    }
+}
+
+/// Android's share sheet, for a contact code. The page itself has none there.
+#[tauri::command(async)]
+fn share_text(text: String) -> Result<(), Code> {
+    if text.len() > 2000 {
+        return Err("not_possible");
+    }
+    #[cfg(target_os = "android")]
+    {
+        background_android::share(&text);
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = text;
+        Err("not_possible")
+    }
+}
+
+#[tauri::command(async)]
+fn set_starts_with_windows(enabled: bool) -> Result<(), Code> {
+    #[cfg(windows)]
+    return desktop_windows::set_starts_with_windows(enabled).then_some(()).ok_or("not_possible");
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("not_possible")
+    }
+}
+
+#[tauri::command(async)]
+fn set_stays_in_tray(app: AppHandle, folder: State<'_, Folder>, enabled: bool) -> Result<(), Code> {
+    let _ = (&app, &folder, enabled);
+    #[cfg(windows)]
+    {
+        let folder = folder.0.as_deref().ok_or("storage_unavailable")?;
+        if !desktop_windows::set_stays_in_tray(folder, enabled) {
+            return Err("not_possible");
+        }
+        show_tray(&app, enabled);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("not_possible")
+}
+
+/// The tray icon exists only while the person wants the app to stay there.
+#[cfg(windows)]
+fn show_tray(app: &AppHandle, wanted: bool) {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    };
+    const ID: &str = "finalhope";
+    if !wanted {
+        let _ = app.remove_tray_by_id(ID);
+        return;
+    }
+    if app.tray_by_id(ID).is_some() {
+        return;
+    }
+    let made = (|| -> tauri::Result<()> {
+        let open = MenuItem::with_id(app, "open", "Open FINAL-HOPE", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&open, &quit])?;
+        let mut tray = TrayIconBuilder::with_id(ID).tooltip("FINAL-HOPE").menu(&menu).show_menu_on_left_click(false);
+        if let Some(icon) = app.default_window_icon() {
+            tray = tray.icon(icon.clone());
+        }
+        tray.on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => bring_back(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                bring_back(tray.app_handle());
+            }
+        })
+        .build(app)?;
+        Ok(())
+    })();
+    let _ = made;
+}
+
+#[cfg(windows)]
+fn bring_back(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 #[tauri::command(async)]
@@ -446,6 +672,20 @@ pub fn run() {
                 node.use_bluetooth(Arc::new(bluetooth_android::Phone));
             }
             app.manage(AppState(node));
+            let folder = data_folder(app).ok();
+            #[cfg(windows)]
+            if let Some(folder) = &folder {
+                let tray = desktop_windows::stays_in_tray(folder);
+                show_tray(app.handle(), tray);
+                if tray
+                    && std::env::args().any(|argument| argument == desktop_windows::HIDDEN)
+                    && let Some(window) = app.get_webview_window("main")
+                {
+                    let _ = window.hide();
+                }
+            }
+            app.manage(Folder(folder));
+            look_for_updates(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -495,8 +735,31 @@ pub fn run() {
             answer_group,
             group_messages,
             send_group_text,
-            run_console
+            run_console,
+            system_options,
+            open_system,
+            set_starts_with_windows,
+            set_stays_in_tray,
+            set_checks_updates,
+            check_update,
+            install_update,
+            share_text
         ])
+        .on_window_event(|window, event| {
+            // With the tray on, closing the window only hides it.
+            #[cfg(windows)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let keep = window
+                    .try_state::<Folder>()
+                    .and_then(|folder| folder.0.as_deref().map(desktop_windows::stays_in_tray))
+                    .unwrap_or(false);
+                if keep {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            let _ = (window, event);
+        })
         .build(tauri::generate_context!())
         .expect("the FINAL-HOPE window could not be started")
         .run(|app, event| {

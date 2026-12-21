@@ -132,6 +132,18 @@ export type Found = { chat: string; message: string; outgoing: boolean; text: st
 
 export type ConsoleOutput = { kind: "text" | "rejected"; text: string } | { kind: "clear" };
 
+/** Choices that belong to this device. `null`: not on this system. */
+export type SystemOptions = {
+  notifications: boolean | null;
+  unrestricted: boolean | null;
+  starts_with_windows: boolean | null;
+  stays_in_tray: boolean | null;
+  checks_updates: boolean | null;
+};
+
+export type UpdateFile = { name: string; url: string; size: number; sha256: string };
+export type Update = { version: string; newer: boolean; page: string; file: UpdateFile | null };
+
 export const api = {
   load: () => invoke<Snapshot>("load"),
   createProfile: (username: string) => invoke<Snapshot>("create_profile", { username }),
@@ -146,6 +158,14 @@ export const api = {
   setBluetooth: (enabled: boolean) => invoke<Snapshot>("set_bluetooth", { enabled }),
   bluetoothNeeds: () => invoke<BluetoothNeed | null>("bluetooth_needs"),
   fixBluetooth: () => invoke<void>("fix_bluetooth"),
+  systemOptions: () => invoke<SystemOptions>("system_options"),
+  openSystem: (which: "notifications" | "battery") => invoke<void>("open_system", { which }),
+  setStartsWithWindows: (enabled: boolean) => invoke<void>("set_starts_with_windows", { enabled }),
+  setStaysInTray: (enabled: boolean) => invoke<void>("set_stays_in_tray", { enabled }),
+  setChecksUpdates: (enabled: boolean) => invoke<void>("set_checks_updates", { enabled }),
+  checkUpdate: () => invoke<Update>("check_update"),
+  shareText: (text: string) => invoke<void>("share_text", { text }),
+  installUpdate: (file: UpdateFile) => invoke<void>("install_update", { file }),
   setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
   addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
   stopExpecting: (id: string) => invoke<Snapshot>("stop_expecting", { id }),
@@ -195,6 +215,8 @@ const MESSAGES: Record<string, string> = {
   username_bad_separator: "Don't repeat underscores or end with one.",
   username_reserved: "That name is reserved. Choose another one.",
   backup_passphrase_short: "Use a passphrase of at least 12 characters.",
+  update_unavailable: "GitHub could not be reached. Check the internet connection and try again.",
+  update_damaged: "The download did not match the published file, so it was not installed. Try again later.",
   backup_wrong: "The passphrase is wrong, or the backup was changed. Nothing was restored.",
   backup_damaged: "This backup is damaged. Nothing was restored.",
   backup_not_one: "This is not a FINAL-HOPE backup.",

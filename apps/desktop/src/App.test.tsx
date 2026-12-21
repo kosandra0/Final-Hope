@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AlertNote, Conversation, Group, GroupMessage, Message, Session, Snapshot } from "./api";
@@ -207,7 +207,7 @@ test("a conversation shows text safely, honest states, and sends", async () => {
   await userEvent.click(await screen.findByRole("button", { name: /Messages/ }));
   await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
   expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeTruthy();
-  expect(document.querySelector("img")).toBeNull();
+  expect(document.querySelector("img:not(.logo)")).toBeNull();
   expect(screen.getByText(/Received by their device, not confirmed/)).toBeTruthy();
   expect(screen.queryByText(/Delivered/)).toBeNull();
   await userEvent.type(screen.getByLabelText("Message"), "new one");
@@ -874,4 +874,112 @@ test("a backup can be restored instead of making a new identity, and a wrong pas
   await userEvent.click(screen.getByRole("button", { name: "Restore" }));
   expect(await screen.findByRole("button", { name: "Settings" })).toBeTruthy();
   expect(tries).toBe(2);
+});
+
+test("the maker's links are tidy rows that copy, and open nothing by themselves", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  backend({ load: () => snapshot(ready) });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const rows = within(screen.getByRole("list", { name: "Reach the maker" })).getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "GitHubkosandra0/Final-HopeCopy",
+    "Instagrami.have.lost.it.allCopy",
+    "Telegram@i_am_the_last_passengerCopy",
+    "Discord3.11.17Copy",
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Copy Telegram: @i_am_the_last_passenger" }));
+  expect(writeText).toHaveBeenCalledWith("https://t.me/i_am_the_last_passenger");
+  expect(await within(rows[2]!).findByText("Copied")).toBeTruthy();
+});
+
+test("a recording has its own player with a position slider", async () => {
+  const { Sound } = await import("./Picture");
+  URL.createObjectURL = vi.fn(() => "blob:x");
+  URL.revokeObjectURL = vi.fn();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    this.dispatchEvent(new Event("play"));
+    return Promise.resolve();
+  });
+  render(<Sound blob={new Blob(["x"], { type: "audio/webm" })} name="Voice note" />);
+  const group = await screen.findByRole("group", { name: "Voice note" });
+  expect(group.querySelector("audio.sound")).toBeTruthy();
+  expect(within(group).getByRole("slider", { name: "Position" })).toBeTruthy();
+  expect(within(group).getByText("0:00 / 0:00")).toBeTruthy();
+  await userEvent.click(within(group).getByRole("button", { name: "Play" }));
+  expect(play).toHaveBeenCalled();
+  expect(await within(group).findByRole("button", { name: "Pause" })).toBeTruthy();
+  play.mockRestore();
+});
+
+test("on a PC, Settings offers starting with Windows and the tray", async () => {
+  const set: unknown[] = [];
+  backend({
+    load: () => snapshot(ready),
+    system_options: () => ({ notifications: null, unrestricted: null, starts_with_windows: false, stays_in_tray: true }),
+    set_starts_with_windows: (args: unknown) => void set.push(args),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const start = await screen.findByRole("checkbox", { name: "Start with Windows" });
+  expect(screen.getByRole("checkbox", { name: "Keep running in the tray when the window is closed" })).toHaveProperty("checked", true);
+  await userEvent.click(start);
+  expect(set).toEqual([{ enabled: true }]);
+});
+
+test("on a phone, Settings says when notifications or battery limits get in the way", async () => {
+  const opened: unknown[] = [];
+  backend({
+    load: () => snapshot(ready),
+    system_options: () => ({ notifications: false, unrestricted: false, starts_with_windows: null, stays_in_tray: null }),
+    open_system: (args: unknown) => void opened.push(args),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  expect(await screen.findByText(/you won't hear about new messages/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  await userEvent.click(screen.getByRole("button", { name: "Lift limits" }));
+  expect(opened).toEqual([{ which: "notifications" }, { which: "battery" }]);
+});
+
+test("checking for updates offers a checked install of a newer version", async () => {
+  const installed: unknown[] = [];
+  const file = { name: "FINAL-HOPE_9.0.0_x64-setup.exe", url: "https://github.com/kosandra0/Final-Hope/releases/download/v9.0.0/x", size: 6_300_000, sha256: "a".repeat(64) };
+  backend({
+    load: () => snapshot(ready),
+    system_options: () => ({ notifications: null, unrestricted: null, starts_with_windows: false, stays_in_tray: false, checks_updates: false }),
+    check_update: () => ({ version: "9.0.0", newer: true, page: "https://github.com/kosandra0/Final-Hope/releases/tag/v9.0.0", file }),
+    install_update: (args: unknown) => void installed.push(args),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  expect(await screen.findByRole("checkbox", { name: "Check by itself once a day and tell me" })).toHaveProperty("checked", false);
+  await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  expect(await screen.findByText("Version 9.0.0 is ready")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Install" }));
+  expect(installed).toEqual([{ file }]);
+  expect(await screen.findByText(/The installer is open/)).toBeTruthy();
+});
+
+test("a theme can be chosen and is kept on this device", async () => {
+  backend({ load: () => snapshot(ready) });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await userEvent.click(screen.getByRole("radio", { name: /Glitch/ }));
+  expect(document.documentElement.dataset.theme).toBe("glitch");
+  expect(localStorage.getItem("finalhope-theme")).toBe("glitch");
+  await userEvent.click(screen.getByRole("radio", { name: /Signal/ }));
+  expect(document.documentElement.dataset.theme).toBe("signal");
+});
+
+test("search finds nearby people who are not added yet, and adds them", async () => {
+  const added: unknown[] = [];
+  const near = { id: "n1", username: "moscow_friend", short_code: "AAAA-BBBB", route: "internet", typing: false, typing_in: null };
+  backend({ load: () => snapshot(ready, false, { nearby: [near] as Snapshot["nearby"] }), add_contact: (args: unknown) => void added.push(args), search: () => [] });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search names and messages" }), "moscow");
+  await userEvent.click(await screen.findByRole("button", { name: "Add moscow_friend" }));
+  expect(added).toEqual([{ id: "n1" }]);
 });
