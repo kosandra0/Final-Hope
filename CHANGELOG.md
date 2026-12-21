@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-21)
+
+- New: encrypted backup. Settings > Backup saves your identity, contacts, groups and messages in Downloads, sealed with a passphrase you choose (files and pictures are not included). On a new device, choose "Restore from a backup" on the first screen. Nothing is uploaded
+- New: the username field says what is wrong while you type, and counts the characters
+- New: console command `diagnostics export` shows the whole report, then lets you copy it
+- Checks run on GitHub for every change
+
 ## 1.1.0 (2026-12-21)
 
 **Update both devices.** In 1.0.0, phones could be found over Bluetooth but never searched, so two phones never met.
