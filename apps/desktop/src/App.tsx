@@ -12,6 +12,8 @@ import { Decoded } from "./Decoded";
 import { Emergency } from "./Emergency";
 import { Faraway } from "./Faraway";
 import { Field } from "./Field";
+import { useScrollGlitch } from "./Effects";
+import { Backdrop } from "./Astra";
 import { Guide } from "./Guide";
 import { Hud, useTearing } from "./Hud";
 import { Icon } from "./Icon";
@@ -239,6 +241,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   const on = snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on";
   const still = snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches;
   useTearing(still);
+  useScrollGlitch(still);
   const unread = [...snapshot.conversations, ...snapshot.groups].reduce((sum, { unread }) => sum + unread, 0);
   const openChat = (id: string) => {
     setView("Messages");
@@ -246,6 +249,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   };
   return (
     <div className="shell">
+      <Backdrop still={still} />
       <Field still={still} own={false} />
       <nav aria-label="Main" style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
         <p className="brand"><img className="logo" src={logo} alt="" width="28" height="28" />FINAL-HOPE</p>
@@ -311,7 +315,12 @@ function Dashboard(props: {
         )
       )}
       <section className="me" aria-labelledby="identity">
-        <Signal name={profile.username} on={snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on"} nearby={snapshot.nearby} />
+        <Signal
+          name={profile.username}
+          on={snapshot.lan === "on" || snapshot.bluetooth === "on" || snapshot.internet === "on"}
+          nearby={snapshot.nearby}
+          still={snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches}
+        />
         <h2 id="identity">Your identity</h2>
         <dl>
           <dt>Username</dt>

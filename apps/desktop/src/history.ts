@@ -20,6 +20,7 @@ export function useHistory<T extends { id: string; outgoing: boolean }>(props: {
 }) {
   const { after, find, log } = props;
   const [messages, setMessages] = useState<T[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [limit, setLimit] = useState(STEP);
   const visible = useVisible();
   const now = useRef(props);
@@ -35,7 +36,11 @@ export function useHistory<T extends { id: string; outgoing: boolean }>(props: {
     if (!visible) return;
     let current = true;
     now.current.load(limit).then(
-      (list) => current && setMessages(list),
+      (list) => {
+        if (!current) return;
+        setMessages(list);
+        setLoaded(true);
+      },
       (code) => current && now.current.onError(errorMessage(code)),
     );
     return () => {
@@ -66,6 +71,8 @@ export function useHistory<T extends { id: string; outgoing: boolean }>(props: {
 
   return {
     messages,
+    /** Whether the messages have been loaded at least once. */
+    loaded,
     /** Set if there may be older messages. */
     earlier: more
       ? () => {

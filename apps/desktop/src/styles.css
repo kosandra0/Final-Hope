@@ -398,11 +398,54 @@ section {
 .dashboard section:not(.me) {
   grid-column: 1;
 }
+.radar {
+  position: relative;
+  width: min(100%, 19rem);
+  aspect-ratio: 1;
+  margin: 0 auto 1rem;
+}
 .signal {
+  position: relative;
   display: block;
   width: 100%;
-  max-height: 19rem;
-  margin-bottom: 1rem;
+  height: 100%;
+}
+/* The Astra radar (Astra.tsx): its outer ring is drawn at 42.4% of its height, the drawing's at
+   46.9% (150 of 320), so it is 10.6% larger and centred on the same point. */
+.scope {
+  position: absolute;
+  inset: -5.3%;
+  -webkit-mask-image: radial-gradient(circle, #000 60%, transparent 71%);
+  mask-image: radial-gradient(circle, #000 60%, transparent 71%);
+}
+.scope canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.scope[data-renderer="webgl2"] ~ .signal :is(.ring, .sweep, .wave) {
+  display: none;
+}
+:root[data-theme="aqua"] .scope canvas { filter: hue-rotate(70deg); }
+:root[data-theme="glitch"] .scope canvas { filter: hue-rotate(100deg) saturate(1.3); }
+:root[data-theme="error"] .scope canvas { filter: hue-rotate(-95deg) saturate(1.4); }
+:root[data-theme="signal"] .scope canvas { filter: hue-rotate(45deg); }
+:root[data-theme="hacker"] .scope canvas { filter: hue-rotate(35deg); }
+/* The look's Astra scene behind every screen (Astra.tsx), dimmed so text stays easy to read. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.5;
+  pointer-events: none;
+}
+:root[data-theme="hacker"] .backdrop {
+  opacity: 0.32;
+}
+.backdrop canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .signal text {
   font: 700 18px var(--fh-mono);
@@ -472,7 +515,8 @@ section {
 }
 .link {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* The name keeps room for one long word (Bluetooth in the wide terminal font); the button wraps instead. */
+  grid-template-columns: auto minmax(6.5rem, 1fr) auto;
   gap: 0.5rem 1rem;
   align-items: center;
   padding: 0.9rem 1rem;
@@ -1990,6 +2034,183 @@ button:hover:enabled:not(.main) {
 @keyframes alarm {
   50% { box-shadow: 0 0 0 4px rgb(255 107 91 / 0.18); }
 }
+/* ---- Each look's own type, shapes and motion (besides its colours). ---- */
+@font-face {
+  font-family: "Nunito";
+  src: url("./fonts/nunito.woff2") format("woff2");
+  font-weight: 200 1000;
+}
+@font-face {
+  font-family: "Rubik Glitch";
+  src: url("./fonts/rubik-glitch.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700;
+}
+@font-face {
+  font-family: "Saira Stencil One";
+  src: url("./fonts/saira-stencil-one.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Oxanium";
+  src: url("./fonts/oxanium.woff2") format("woff2");
+  font-weight: 200 800;
+}
+
+/* Signal: a radio operator's screen. Headings carry a carrier line that sweeps across now and then;
+   the chosen screen in the menu sends out rings, like a transmitter. */
+:root[data-theme="signal"] :is(h1, h2) {
+  position: relative;
+  padding-bottom: 0.3rem;
+  background: linear-gradient(90deg, var(--fh-green), transparent 60%) bottom left / 100% 1px no-repeat;
+}
+:root[data-theme="signal"] :is(h1, h2)::after {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 3rem;
+  height: 3px;
+  background: var(--fh-green);
+  box-shadow: 0 0 10px var(--fh-green);
+  animation: carrier 7s var(--fh-ease) infinite;
+  content: "";
+}
+@keyframes carrier {
+  0%, 70% { transform: translateX(0); opacity: 0; }
+  75% { opacity: 1; }
+  95% { transform: translateX(min(24rem, 60vw)); opacity: 0; }
+  100% { opacity: 0; }
+}
+:root[data-theme="signal"] .shell > nav button[aria-current] svg {
+  border-radius: 50%;
+  animation: transmit 2.8s ease-out infinite;
+}
+@keyframes transmit {
+  0% { box-shadow: 0 0 0 0 rgb(61 220 132 / 0.5); }
+  70%, 100% { box-shadow: 0 0 0 10px rgb(61 220 132 / 0); }
+}
+
+/* Aqua: under water. A soft rounded font, round shapes, glassy panels and bubbles that rise. */
+:root[data-theme="aqua"] {
+  font-family: "Nunito", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-theme="aqua"] :is(h1, h2, .brand) {
+  font-family: "Nunito", system-ui, sans-serif;
+  font-stretch: normal;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+:root[data-theme="aqua"] button {
+  border-radius: 999px;
+}
+:root[data-theme="aqua"] :is(select, input:not([type="checkbox"], [type="radio"]), textarea) {
+  border-radius: 1.2rem;
+}
+:root[data-theme="aqua"] .settings section,
+:root[data-theme="aqua"] .theme-card {
+  border-radius: 1.6rem;
+  background:
+    linear-gradient(160deg, rgb(77 225 255 / 0.1), transparent 45%),
+    var(--fh-surface);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+:root[data-theme="aqua"] :is(.log p, .bubble) {
+  border-radius: 1.3rem;
+}
+:root[data-theme="aqua"] .shell > nav {
+  background: linear-gradient(180deg, rgb(77 225 255 / 0.08), transparent 40%), var(--fh-surface);
+}
+:root[data-theme="aqua"] .shell > main::after {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 20% 100%, rgb(77 225 255 / 0.25) 0 4px, transparent 5px),
+    radial-gradient(circle at 70% 100%, rgb(62 240 176 / 0.22) 0 6px, transparent 7px),
+    radial-gradient(circle at 45% 100%, rgb(77 225 255 / 0.2) 0 3px, transparent 4px),
+    radial-gradient(circle at 88% 100%, rgb(62 240 176 / 0.18) 0 5px, transparent 6px);
+  animation: rise 14s linear infinite;
+  pointer-events: none;
+  content: "";
+}
+@keyframes rise {
+  from { transform: translateY(0); opacity: 0.9; }
+  to { transform: translateY(-110vh); opacity: 0; }
+}
+
+/* Glitch: a broken broadcast. Headings in a torn font, cut corners, and the picture slips sideways. */
+:root[data-theme="glitch"] {
+  font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-theme="glitch"] :is(h1, h2, .brand) {
+  font-family: "Rubik Glitch", var(--fh-mono);
+  font-stretch: normal;
+  font-weight: 400;
+}
+:root[data-theme="glitch"] :is(button, .settings section, .theme-card) {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+:root[data-theme="glitch"] :is(select, input:not([type="checkbox"], [type="radio"]), textarea) {
+  border-radius: 0;
+}
+:root[data-theme="glitch"] :is(.log p, .bubble) {
+  border-radius: 0;
+  box-shadow: -2px 0 0 rgb(255 79 216 / 0.6), 2px 0 0 rgb(77 225 255 / 0.6);
+}
+:root[data-theme="glitch"] .settings section {
+  animation: slip 9s steps(1) infinite;
+}
+:root[data-theme="glitch"] .settings section:nth-child(2n) {
+  animation-delay: -4s;
+}
+@keyframes slip {
+  0%, 96%, 100% { transform: none; }
+  97% { transform: translateX(-6px); filter: hue-rotate(60deg); }
+  98% { transform: translateX(4px); }
+}
+
+/* Error: a system in alarm. Stencil headings, square edges, warning tape, and a screen that flickers. */
+:root[data-theme="error"] {
+  font-family: "Oxanium", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-theme="error"] :is(h1, h2, .brand) {
+  font-family: "Saira Stencil One", var(--fh-mono);
+  font-stretch: normal;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+:root[data-theme="error"] :is(button, select, input:not([type="checkbox"], [type="radio"]), textarea, .theme-card, .log p, .bubble) {
+  border-radius: 2px;
+}
+:root[data-theme="error"] .settings section {
+  border-radius: 0;
+  border-left-width: 4px;
+  border-left-color: var(--fh-green);
+}
+:root[data-theme="error"] .shell > nav {
+  border-right: 6px solid transparent;
+  border-image: repeating-linear-gradient(-45deg, #f4b860 0 10px, #1a0d0c 10px 20px) 6;
+}
+:root[data-theme="error"] .shell > main::after {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: radial-gradient(ellipse at center, transparent 55%, rgb(255 60 40 / 0.35));
+  opacity: 0;
+  animation: flicker 11s steps(1) infinite;
+  pointer-events: none;
+  content: "";
+}
+@keyframes flicker {
+  0%, 93%, 100% { opacity: 0; }
+  94% { opacity: 1; }
+  95% { opacity: 0; }
+  96% { opacity: 0.6; }
+}
+
 /* Aqua: buttons wiggle gently when pressed. */
 :root[data-theme="aqua"] button:active:enabled {
   animation: wiggle 300ms var(--fh-ease);
@@ -2061,10 +2282,92 @@ button:hover:enabled:not(.main) {
 [data-look="hacker"] .swatch i:nth-child(1) { background: #39ff6a; }
 [data-look="hacker"] .swatch i:nth-child(2) { background: #06300f; }
 [data-look="hacker"] .swatch i:nth-child(3) { background: #000; }
+/* Each card shows its look's own type. */
+[data-look="aqua"] .theme-name { font-family: "Nunito", sans-serif; font-weight: 900; }
+[data-look="glitch"] .theme-name { font-family: "Rubik Glitch", monospace; font-weight: 400; }
+[data-look="error"] .theme-name { font-family: "Saira Stencil One", monospace; font-weight: 400; letter-spacing: 0.04em; }
+[data-look="hacker"] .theme-name { font-family: var(--fh-mono); text-shadow: 0 0 8px rgb(57 255 106 / 0.55); }
 :root[data-theme="hacker"] .shell > nav {
   font-family: "Schibsted Grotesk", system-ui, sans-serif;
 }
 .brand .logo {
   border-radius: 7px;
   box-shadow: 0 0 10px rgb(61 220 132 / 0.35);
+}
+
+/* A message that has just been sent or has just arrived glitches for a second (Effects.ts, FRESH_MS). */
+.log li.fresh > :not(.muted, .who) {
+  animation:
+    burst 1000ms steps(14) both,
+    chroma 250ms steps(3) 4;
+}
+@keyframes burst {
+  0% {
+    clip-path: inset(0 0 62% 0);
+    opacity: 0.3;
+    transform: translateX(-10px) skewX(-10deg);
+  }
+  8% {
+    clip-path: inset(38% 0 22% 0);
+    transform: translateX(8px);
+  }
+  16% {
+    clip-path: inset(70% 0 0 0);
+    opacity: 1;
+    transform: translateX(-5px);
+  }
+  24% {
+    clip-path: none;
+    filter: hue-rotate(80deg) saturate(1.6);
+    transform: translateX(3px) skewX(6deg);
+  }
+  36% {
+    filter: none;
+    transform: translateX(-2px);
+  }
+  52% {
+    clip-path: inset(12% 0 55% 0);
+    transform: translateX(4px);
+  }
+  56% {
+    clip-path: none;
+    transform: none;
+  }
+  74% {
+    transform: translateX(-1px);
+    filter: brightness(1.5);
+  }
+  82%,
+  100% {
+    clip-path: none;
+    filter: none;
+    transform: none;
+  }
+}
+
+/* Scrolling: light interference over the screen, and headings split their colours (Effects.ts). */
+.shell::after {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background:
+    linear-gradient(transparent 18%, color-mix(in srgb, var(--fh-green) 16%, transparent) 18% 19%, transparent 19% 63%,
+      color-mix(in srgb, var(--fh-aqua) 14%, transparent) 63% 64.5%, transparent 64.5%),
+    repeating-linear-gradient(transparent 0 5px, color-mix(in srgb, var(--fh-green) 5%, transparent) 5px 6px);
+  opacity: 0;
+  transition: opacity 160ms;
+  pointer-events: none;
+  content: "";
+}
+[data-scrolling] .shell::after {
+  opacity: 1;
+  animation: interference 300ms steps(3) infinite;
+}
+@keyframes interference {
+  0% { background-position: 0 0, 0 0; transform: translateX(0); }
+  33% { background-position: 0 37vh, 0 2px; transform: translateX(2px); }
+  66% { background-position: 0 -21vh, 0 4px; transform: translateX(-1px); }
+}
+[data-scrolling] .shell :is(h1, h2) {
+  animation: chroma 260ms steps(3) infinite;
 }

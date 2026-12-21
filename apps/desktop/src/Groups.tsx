@@ -1,6 +1,7 @@
 import { type FormEvent, Fragment, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { Bubble } from "./Bubble";
+import { useFresh } from "./Effects";
 import { useHistory } from "./history";
 import { FileCard, SendFile } from "./Files";
 import { VoiceNote } from "./Voice";
@@ -124,13 +125,14 @@ export function GroupChat(props: {
   const [leaving, setLeaving] = useState(false);
   const [sharing, setSharing] = useState<"file" | "voice">();
   const log = useRef<HTMLOListElement>(null);
-  const { messages, earlier } = useHistory({
+  const { messages, earlier, loaded } = useHistory({
     load: (limit) => api.groupMessages(group.id, limit),
     after: snapshot,
     find: props.find,
     log,
     onError: setError,
   });
+  const fresh = useFresh(messages.map((message) => `${message.outgoing}${message.id}`), loaded);
 
   const run = (change: Promise<Snapshot>) => {
     setError(undefined);
@@ -244,7 +246,14 @@ export function GroupChat(props: {
         {messages.map((message, index) => (
           <Fragment key={`${message.outgoing}${message.id}`}>
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
-            <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
+            <li
+              data-id={message.id}
+              className={
+                [message.outgoing && "own", message.id === props.find && "found", fresh.has(`${message.outgoing}${message.id}`) && "fresh"]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            >
               {!message.outgoing && <span className="muted">{message.username}</span>}
               {message.file ? (
                 <div className="bubble">

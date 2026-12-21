@@ -8,6 +8,7 @@ import { PlaceNote, SharePlace } from "./Location";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
 import { VoiceNote } from "./Voice";
+import { useFresh } from "./Effects";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
 import { Results } from "./Search";
@@ -300,13 +301,14 @@ function Chat(props: {
   const [sharing, setSharing] = useState<"place" | "file" | "voice">();
   const [answering, setAnswering] = useState<Message>();
   const log = useRef<HTMLOListElement>(null);
-  const { messages, earlier } = useHistory({
+  const { messages, earlier, loaded } = useHistory({
     load: (limit) => api.messages(person.id, limit),
     after: snapshot,
     find: props.find,
     log,
     onError: setError,
   });
+  const fresh = useFresh(messages.map((message) => `${message.outgoing}${message.id}`), loaded);
   const link = snapshot.nearby.find(({ id }) => id === person.id);
 
   const run = (change: Promise<Snapshot>) => {
@@ -362,7 +364,14 @@ function Chat(props: {
         {messages.map((message, index) => (
           <Fragment key={`${message.outgoing}${message.id}`}>
             <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
-            <li data-id={message.id} className={[message.outgoing && "own", message.id === props.find && "found"].filter(Boolean).join(" ") || undefined}>
+            <li
+              data-id={message.id}
+              className={
+                [message.outgoing && "own", message.id === props.find && "found", fresh.has(`${message.outgoing}${message.id}`) && "fresh"]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            >
               {message.file ? (
                 <FileCard message={message} person={person.id} link={link} run={run} />
               ) : message.place ? (

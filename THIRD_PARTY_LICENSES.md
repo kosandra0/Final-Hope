@@ -432,7 +432,7 @@ FINAL-HOPE contains the software below. Each part stays under its own licence.
 | zmij | 1.0.23 | MIT |
 
 The Android app also contains AndroidX and Material Components libraries and the Kotlin standard library (Apache-2.0).
-The website uses the fonts Martian Mono and Schibsted Grotesk (SIL Open Font License 1.1).
+The app and the website use the fonts Martian Mono and Schibsted Grotesk; the app's themes also use Nunito (Copyright 2014 The Nunito Project Authors), Rubik Glitch (Copyright 2020 The Rubik Filtered Project Authors), Space Grotesk (Copyright 2020 The Space Grotesk Project Authors), Saira Stencil One (Copyright 2019 The Saira Stencil Project Authors) and Oxanium (Copyright 2019 The Oxanium Project Authors). All are under the SIL Open Font License 1.1.
 SQLite is in the public domain.
 
 ## No licence file in the package

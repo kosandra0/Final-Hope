@@ -1,3 +1,4 @@
+import { Scope } from "./Astra";
 import type { Nearby } from "./api";
 
 const MAX_SHOWN = 8;
@@ -6,9 +7,12 @@ const MAX_SHOWN = 8;
  * This device in the middle and the connected ones around it. It repeats the
  * list beside it, so screen readers skip it. Places don't mean directions.
  */
-export function Signal({ name, on, nearby }: { name: string; on: boolean; nearby: Nearby[] }) {
+export function Signal({ name, on, nearby, still = false }: { name: string; on: boolean; nearby: Nearby[]; still?: boolean }) {
   const shown = nearby.slice(0, MAX_SHOWN);
   return (
+    <div className="radar">
+    {/* A real sweep underneath; the drawing on top shows who is really connected. */}
+    <Scope still={still} />
     <svg className={on && nearby.length === 0 ? "signal searching" : "signal"} data-on={on} viewBox="0 0 320 320" aria-hidden="true">
       <circle className="ring" cx="160" cy="160" r="150" />
       <circle className="ring" cx="160" cy="160" r="105" />
@@ -30,5 +34,6 @@ export function Signal({ name, on, nearby }: { name: string; on: boolean; nearby
       <circle className="self" cx="160" cy="160" r="30" />
       <text className="self-name" x="160" y="160">{name.charAt(0).toUpperCase()}</text>
     </svg>
+    </div>
   );
 }
