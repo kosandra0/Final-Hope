@@ -12,6 +12,8 @@ fn main() {
         "set_shows_typing",
         "set_shows_seen",
         "set_notification_detail",
+        "unlock_app",
+        "set_app_lock",
         "typing",
         "set_keep_days",
         "send_alert",

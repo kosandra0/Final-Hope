@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { DeviceOptions, Updates } from "./Device";
 import logo from "./logo.png";
 import { ThemePicker } from "./Theme";
+import { AppLockSettings, LockScreen, RELOCK_AFTER_MS } from "./Lock";
 import { MakeBackup, RestoreBackup } from "./Backup";
 import { api, errorMessage, type Profile, type Session, type Snapshot } from "./api";
 import { About } from "./About";
@@ -49,6 +50,21 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [failure, setFailure] = useState<string>();
   const [online, setOnline] = useState(true);
+  // Until the PIN is entered. Only matters while the app has a lock.
+  const [locked, setLocked] = useState(true);
+  const hasLock = snapshot ? snapshot.app_lock !== null : undefined;
+  useEffect(() => {
+    if (hasLock === false) setLocked(false);
+  }, [hasLock]);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= RELOCK_AFTER_MS) setLocked(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   useEffect(() => {
     const refresh = () => api.load().then(setSnapshot, (code) => setFailure(errorMessage(code)));
@@ -80,6 +96,17 @@ export function App() {
     );
   }
   if (!snapshot) return <p className="loading" role="status">Opening…</p>;
+  if (snapshot.app_lock !== null && locked) {
+    return (
+      <LockScreen
+        snapshot={snapshot}
+        onUnlocked={(next) => {
+          setLocked(false);
+          setSnapshot(next);
+        }}
+      />
+    );
+  }
 
   const { session } = snapshot;
   if (session.state === "identity_problem") {
@@ -596,6 +623,7 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           notify at all.
         </p>
       </section>
+      <AppLockSettings snapshot={props.snapshot} onChange={props.onChange} />
       <section aria-labelledby="seen">
         <h2 id="seen">Seen</h2>
         <label className="check">

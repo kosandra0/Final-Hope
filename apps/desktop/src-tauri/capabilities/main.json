@@ -15,6 +15,8 @@
     "allow-set-shows-typing",
     "allow-set-shows-seen",
     "allow-set-notification-detail",
+    "allow-unlock-app",
+    "allow-set-app-lock",
     "allow-typing",
     "allow-set-keep-days",
     "allow-send-alert",

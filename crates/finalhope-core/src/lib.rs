@@ -5,6 +5,7 @@ mod code;
 pub mod console;
 mod files;
 mod groups;
+mod lock;
 mod messaging;
 mod node;
 mod picture;
@@ -100,6 +101,12 @@ pub enum CoreError {
     UnknownGroup,
     #[error("the message is not in this conversation")]
     UnknownMessage,
+    #[error("a PIN has 4 or 6 digits")]
+    PinInvalid,
+    #[error("that is not the PIN")]
+    PinWrong,
+    #[error("too many wrong PINs: wait a moment")]
+    PinWait,
     #[error("the name of the group is not valid")]
     BadGroupName,
     #[error("there is no room for more")]
@@ -173,6 +180,9 @@ impl CoreError {
             Self::NoSpace => "no_space",
             Self::UnknownGroup => "group_unknown",
             Self::UnknownMessage => "message_unknown",
+            Self::PinInvalid => "pin_invalid",
+            Self::PinWrong => "pin_wrong",
+            Self::PinWait => "pin_wait",
             Self::BadGroupName => "group_name_invalid",
             Self::GroupFull => "group_full",
             Self::GroupEmpty => "group_empty",

@@ -156,6 +156,18 @@ fn set_shows_typing(state: State<'_, AppState>, enabled: bool) -> Result<Snapsho
     state.change(|node| node.set_shows_typing(enabled))
 }
 
+/// A wrong PIN changes the snapshot too: the next try may have to wait.
+#[tauri::command(async)]
+fn unlock_app(state: State<'_, AppState>, pin: String) -> Result<Snapshot, Code> {
+    state.with(|node| node.unlock(&pin))?;
+    state.change(|_| Ok(()))
+}
+
+#[tauri::command(async)]
+fn set_app_lock(state: State<'_, AppState>, current: Option<String>, pin: Option<String>) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_app_lock(current.as_deref(), pin.as_deref()))
+}
+
 #[tauri::command(async)]
 fn set_notification_detail(state: State<'_, AppState>, detail: String) -> Result<Snapshot, Code> {
     state.change(|node| node.set_notification_detail(&detail))
@@ -744,6 +756,8 @@ pub fn run() {
             set_shows_typing,
             set_shows_seen,
             set_notification_detail,
+            unlock_app,
+            set_app_lock,
             typing,
             set_keep_days,
             send_alert,

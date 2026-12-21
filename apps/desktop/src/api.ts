@@ -117,6 +117,10 @@ export type Snapshot = {
   shows_seen: boolean;
   /** What notifications show: only that a message came, also who sent it, or also what it says. */
   notification_detail: NoteDetail;
+  /** The number of digits of the app lock's PIN, if the app is locked with one. */
+  app_lock: 4 | 6 | null;
+  /** After too many wrong PINs: when the next try may come. 0 means now. */
+  app_lock_retry_at_ms: number;
   /** Our messages that were not delivered yet. */
   waiting: number;
   /** Days that messages are kept on this device, or 0 for ever. */
@@ -162,6 +166,8 @@ export const api = {
   setShowsTyping: (enabled: boolean) => invoke<Snapshot>("set_shows_typing", { enabled }),
   setShowsSeen: (enabled: boolean) => invoke<Snapshot>("set_shows_seen", { enabled }),
   setNotificationDetail: (detail: NoteDetail) => invoke<Snapshot>("set_notification_detail", { detail }),
+  unlockApp: (pin: string) => invoke<Snapshot>("unlock_app", { pin }),
+  setAppLock: (current: string | null, pin: string | null) => invoke<Snapshot>("set_app_lock", { current, pin }),
   setKeepDays: (days: number) => invoke<Snapshot>("set_keep_days", { days }),
   typing: (id: string, now: boolean) => invoke<void>("typing", { id, now }),
   setRelay: (enabled: boolean) => invoke<Snapshot>("set_relay", { enabled }),
@@ -257,6 +263,9 @@ const MESSAGES: Record<string, string> = {
   no_space: "There isn't enough free space on this device.",
   group_unknown: "That group isn't on this device.",
   message_unknown: "That message isn't in this chat any more.",
+  pin_invalid: "A PIN has 4 or 6 digits, and only digits.",
+  pin_wrong: "That isn't the PIN.",
+  pin_wait: "Too many wrong PINs. Wait a moment, then try again.",
   group_name_invalid: "Give the group a name of 1 to 40 ordinary characters.",
   group_full: "There is no room for more. A group can have 32 people.",
   group_empty: "Nobody else has joined this group yet.",

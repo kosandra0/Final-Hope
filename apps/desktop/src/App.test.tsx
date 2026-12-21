@@ -30,6 +30,8 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   shows_typing: true,
   shows_seen: true,
   notification_detail: "none",
+  app_lock: null,
+  app_lock_retry_at_ms: 0,
   keep_days: 0,
   waiting: 0,
   carried: 0,
@@ -1095,4 +1097,54 @@ test("people choose how much a notification shows", async () => {
   await vi.waitFor(() =>
     expect((within(group).getByRole("radio", { name: /Who sent it and what it says/ }) as HTMLInputElement).checked).toBe(true),
   );
+});
+
+test("a locked app asks for its PIN before showing anything", async () => {
+  const tried: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false, { app_lock: 4 }),
+    unlock_app: (args) => {
+      tried.push(args);
+      if (args.pin !== "2580") throw "pin_wrong";
+      return snapshot(ready, false, { app_lock: 4 });
+    },
+  });
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Enter your PIN" })).toBeTruthy();
+  expect(screen.queryByRole("navigation")).toBeNull();
+  for (const digit of "1111") await userEvent.click(screen.getByRole("button", { name: digit }));
+  expect(await screen.findByText("That isn't the PIN.")).toBeTruthy();
+  expect(screen.getByLabelText("0 of 4 digits entered")).toBeTruthy();
+  // The keyboard works too.
+  await userEvent.keyboard("2580");
+  await vi.waitFor(() => expect(tried).toEqual([{ pin: "1111" }, { pin: "2580" }]));
+  expect(await screen.findByRole("navigation")).toBeTruthy();
+});
+
+test("the app lock is turned on with a PIN typed twice and a warning read", async () => {
+  const set: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false),
+    set_app_lock: (args) => {
+      set.push(args);
+      return snapshot(ready, false, { app_lock: 6 });
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await userEvent.click(screen.getByRole("button", { name: "Turn on app lock" }));
+  await userEvent.click(screen.getByRole("radio", { name: "6 digits" }));
+  await userEvent.type(screen.getByLabelText("New PIN"), "135790");
+  await userEvent.type(screen.getByLabelText("The same PIN again"), "135791");
+  const turnOn = screen.getByRole("button", { name: "Turn on" });
+  expect((turnOn as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("checkbox", { name: /forgotten PIN can't be reset/ }));
+  await userEvent.click(turnOn);
+  expect(await screen.findByText("The two PINs differ.")).toBeTruthy();
+  expect(set).toEqual([]);
+  await userEvent.clear(screen.getByLabelText("The same PIN again"));
+  await userEvent.type(screen.getByLabelText("The same PIN again"), "135790");
+  await userEvent.click(turnOn);
+  expect(set).toEqual([{ current: null, pin: "135790" }]);
+  expect(await screen.findByRole("button", { name: "Turn off app lock" })).toBeTruthy();
 });

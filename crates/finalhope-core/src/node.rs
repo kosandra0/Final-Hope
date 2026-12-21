@@ -198,6 +198,10 @@ pub struct Snapshot {
     pub shows_seen: bool,
     /// One of `NOTE_DETAILS`.
     pub notification_detail: &'static str,
+    /// The number of digits of the app lock's PIN, if there is one.
+    pub app_lock: Option<u8>,
+    /// After too many wrong PINs: when the next try may come. 0 means now.
+    pub app_lock_retry_at_ms: i64,
     /// Our messages that were not delivered yet.
     pub waiting: usize,
     /// Days that messages are kept on this device, or 0 for ever.
@@ -307,6 +311,8 @@ impl Node {
             shows_typing: state.core.shows_typing()?,
             shows_seen: state.core.shows_seen()?,
             notification_detail: state.core.notification_detail()?,
+            app_lock: state.core.app_lock_digits()?,
+            app_lock_retry_at_ms: state.core.app_lock_retry_at_ms()?,
             waiting: state.core.unfinished_states()?.len(),
             keep_days: state.core.keep_days()?,
             carried: state.core.carried_count()?,
@@ -709,6 +715,18 @@ impl Node {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.state().core.set_shows_typing(shown)
+    }
+
+    /// Checks the app lock's PIN.
+    pub fn unlock(&self, pin: &str) -> Result<(), CoreError> {
+        self.state().core.unlock(pin)
+    }
+
+    /// Turns the app lock on, changes its PIN, or turns it off (`pin` is `None`).
+    pub fn set_app_lock(&self, current: Option<&str>, pin: Option<&str>) -> Result<(), CoreError> {
+        self.state().core.set_app_lock(current, pin)?;
+        self.changed();
+        Ok(())
     }
 
     pub fn set_notification_detail(&self, detail: &str) -> Result<(), CoreError> {

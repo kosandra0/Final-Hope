@@ -132,6 +132,72 @@ p {
   width: 100%;
   height: 100%;
 }
+/* App lock (Lock.tsx). */
+.lock {
+  display: grid;
+  gap: 0.9rem;
+  align-content: center;
+  justify-items: center;
+  min-height: 100%;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+.lock h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+.lock .error {
+  min-height: 1.5em;
+  margin: 0;
+}
+.pin-dots {
+  display: flex;
+  gap: 0.9rem;
+  margin: 0.4rem 0 0;
+}
+.pin-dots span {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--fh-control-border);
+  border-radius: 50%;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    transform 120ms;
+}
+.pin-dots span.on {
+  background: var(--fh-green);
+  border-color: var(--fh-green);
+  transform: scale(1.15);
+}
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 4.4rem);
+  gap: 0.9rem 1.4rem;
+}
+.keypad button {
+  width: 4.4rem;
+  height: 4.4rem;
+  padding: 0;
+  font-size: 1.5rem;
+  border-radius: 50%;
+}
+.keypad.wrong {
+  animation: shake 360ms;
+}
+@keyframes shake {
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+.pin-form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 24rem;
+}
+.pin-form input[type="password"] {
+  letter-spacing: 0.4em;
+}
+
 .notice::before {
   position: fixed;
   inset: 0;
