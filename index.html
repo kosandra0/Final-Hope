@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
 <title>FINAL-HOPE: messages with or without the internet</title>
 <meta name="description" content="A free messenger for Windows and Android that sends encrypted messages and files to nearby devices over Bluetooth, local Wi-Fi or the internet, without an account.">
 <meta name="theme-color" content="#04150e">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="media/logo-64.png" type="image/png">
+<link rel="apple-touch-icon" href="media/logo-192.png">
 <link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="main.js" defer></script>
@@ -15,23 +16,25 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="#main"><img src="icon.svg" alt="" width="32" height="32">FINAL-HOPE</a>
+  <a class="brand" href="#main"><img src="media/logo-64.png" alt="" width="32" height="32">FINAL-HOPE</a>
   <nav aria-label="Page sections">
-    <a href="#try">Try it</a><a href="#links">Connections</a><a href="#limits">Limits</a><a href="#console">Terminal</a><a href="#download">Download</a>
+    <a href="#try">Try it</a><a href="#links">Connections</a><a href="#limits">Limits</a><a href="#console">Terminal</a><a href="#history">Versions</a><a href="#download">Download</a>
   </nav>
+  <button class="theme-switch" id="theme" type="button" aria-live="polite">Theme: signal</button>
 </header>
 
 <main id="main">
 <section class="hero">
   <canvas id="field" aria-hidden="true"></canvas>
   <div class="hero-text">
+    <video class="logo-video" poster="media/logo-poster.jpg" width="960" height="720" autoplay muted loop playsinline preload="auto" aria-label="The FINAL-HOPE logo: a shield with the letters FH and a message bubble"><source src="media/logo.webm" type="video/webm"><source src="media/logo.mp4" type="video/mp4"></video>
     <h1 class="glitch" data-text="Messages, even without the internet">Messages, even without the internet</h1>
     <p>FINAL-HOPE sends encrypted messages and files over Bluetooth and local Wi-Fi when the internet is gone, and over any internet connection when it is there. No account, no phone number.</p>
     <div class="buttons">
-      <a class="button main" href="download/FINAL-HOPE_1.1.0_x64-setup.exe" download>Download for Windows</a>
-      <a class="button" href="download/FINAL-HOPE_1.1.0.apk" download>Download for Android</a>
+      <a class="button main" href="download/FINAL-HOPE_1.2.0_x64-setup.exe" download>Download for Windows</a>
+      <a class="button" href="download/FINAL-HOPE_1.2.0.apk" download>Download for Android</a>
     </div>
-    <p class="small">Version 1.1.0, free. Windows 10 or 11 (64-bit), Android 7 or newer.</p>
+    <p class="small">Version 1.2.0, free. Windows 10 or 11 (64-bit), Android 7 or newer.</p>
   </div>
   <p class="hint" aria-hidden="true">Click anywhere here to send a signal</p>
 </section>
@@ -130,7 +133,7 @@
     <li><b>Without the internet, devices must be near each other.</b> On the same Wi-Fi, or within Bluetooth range, often a few rooms.</li>
     <li><b>Over the internet, both must be online at the same time.</b> No server keeps messages for you. They wait on your own device.</li>
     <li><b>Nobody independent has reviewed the encryption yet.</b> It uses established libraries, but don’t stake your safety on it.</li>
-    <li><b>The tested pair is a PC with a phone.</b> Two phones and two PCs should connect by design, but the maker had only one of each.</li>
+    <li><b>Tested between a PC and a phone, and between two phones.</b> Two PCs should connect by design, but haven’t been tried yet.</li>
     <li><b>Only your contacts carry messages.</b> They don’t hop through a crowd of strangers.</li>
     <li><b>Tested on one phone, with Android 10.</b> Other phones should work. Please report it if yours doesn’t.</li>
   </ul>
@@ -142,28 +145,96 @@
     <p>Type a command, or press one. It only knows this page and can’t touch your computer.</p>
   </div>
   <div class="terminal">
-    <div id="lines" role="log" tabindex="0" aria-label="Terminal output"><p>FINAL-HOPE 1.1.0. Type help to see the commands.</p></div>
+    <div id="lines" role="log" tabindex="0" aria-label="Terminal output"><p>FINAL-HOPE 1.2.0. Type help to see the commands.</p></div>
     <form id="ask"><label for="command">&gt;</label><input id="command" aria-label="Command" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"><button class="button" type="submit">Run</button></form>
   </div>
   <div class="commands" id="commands"></div>
 </section>
 
+<section class="band" id="history">
+  <div class="intro">
+    <h2>Version history</h2>
+    <p>What changed in each version. Older versions stay on <a href="https://github.com/kosandra0/Final-Hope/releases">GitHub</a>.</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="System">
+    <button role="tab" id="tab-android" aria-controls="history-android" aria-selected="true">Android</button>
+    <button role="tab" id="tab-desktop" aria-controls="history-desktop" aria-selected="false" tabindex="-1">Desktop</button>
+  </div>
+  <ol class="history" id="history-android" role="tabpanel" aria-labelledby="tab-android">
+    <li>
+      <details open><summary><span class="mono">1.2.0</span> <time datetime="2026-12-21">21 December 2026</time></summary>
+        <ul>
+          <li>Encrypted backup of your identity, contacts, groups and messages</li>
+          <li>Keeps working after you swipe it away, with notifications for new messages; a button to lift battery limits</li>
+          <li>A new logo, five themes, a voice-note player, and checks for updates</li>
+          <li>Search finds nearby people who aren't contacts yet; share your contact code</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.1.0</span> <time datetime="2026-12-21">21 December 2026</time></summary>
+        <ul>
+          <li>Two phones now find each other over Bluetooth; the app asks Android to turn Bluetooth on</li>
+          <li>Messages and files over the internet, through Wi-Fi or mobile data</li>
+          <li>Pictures, voice notes, search, muting, files in groups, a short guide</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.0.0</span> <time datetime="2026-12-20">20 December 2026</time></summary>
+        <ul>
+          <li>First version for Android 7 or newer, 32-bit and 64-bit</li>
+          <li>Encrypted messages and files over local Wi-Fi and Bluetooth, groups, alerts, places</li>
+        </ul>
+      </details>
+    </li>
+  </ol>
+  <ol class="history" id="history-desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden>
+    <li>
+      <details open><summary><span class="mono">1.2.0</span> <time datetime="2026-12-21">21 December 2026</time></summary>
+        <ul>
+          <li>Encrypted backup of your identity, contacts, groups and messages</li>
+          <li>Start with Windows and keep running in the tray</li>
+          <li>A new logo, five themes, a voice-note player, and checks for updates</li>
+          <li>Search finds nearby people who aren't contacts yet; share your contact code</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.1.0</span> <time datetime="2026-12-21">21 December 2026</time></summary>
+        <ul>
+          <li>Messages and files over the internet, with contact codes for people far away</li>
+          <li>Pictures, voice notes, search, muting, files in groups, a short guide</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.0.0</span> <time datetime="2026-12-20">20 December 2026</time></summary>
+        <ul>
+          <li>First version for Windows 10 and 11 (64-bit)</li>
+          <li>Encrypted messages and files over local Wi-Fi and Bluetooth, groups, alerts, places</li>
+        </ul>
+      </details>
+    </li>
+  </ol>
+</section>
+
 <section class="band download" id="download">
-  <h2>Download version 1.1.0</h2>
+  <h2>Download version 1.2.0</h2>
   <div class="files">
     <article>
       <h3>Windows</h3>
-      <p>Windows 10 or 11, 64-bit. 6.1 MB installer. No administrator rights needed.</p>
-      <a class="button main" href="download/FINAL-HOPE_1.1.0_x64-setup.exe" download>Download for Windows</a>
+      <p>Windows 10 or 11, 64-bit. 6.3 MB installer. No administrator rights needed.</p>
+      <a class="button main" href="download/FINAL-HOPE_1.2.0_x64-setup.exe" download>Download for Windows</a>
       <p>The installer has no paid publisher certificate, so Windows may say “Windows protected your PC”. Check the fingerprint first. Then choose <b>More info</b> and <b>Run anyway</b>.</p>
-      <div class="hash"><span>SHA-256 fingerprint</span><code id="h1">b372b8314f6aa07d12050c1598b8cd01b7e8e081d9a9c92800c33b6153402747</code><button type="button" data-copy="h1">Copy fingerprint</button></div>
+      <div class="hash"><span>SHA-256 fingerprint</span><code id="h1">536accad2fd87eb7c2f6d9778ac3cda661ee350d2f7818e326af015326deda8c</code><button type="button" data-copy="h1">Copy fingerprint</button></div>
     </article>
     <article>
       <h3>Android</h3>
-      <p>Android 7 or newer, 32-bit and 64-bit phones. 30.4 MB.</p>
-      <a class="button main" href="download/FINAL-HOPE_1.1.0.apk" download>Download for Android</a>
+      <p>Android 7 or newer, 32-bit and 64-bit phones. 31.2 MB.</p>
+      <a class="button main" href="download/FINAL-HOPE_1.2.0.apk" download>Download for Android</a>
       <p>Open the file and let your browser install apps when Android asks. Google Play Protect may offer to scan it, because it doesn’t come from the Play Store. Let it scan, and keep Play Protect on.</p>
-      <div class="hash"><span>SHA-256 fingerprint</span><code id="h2">a7186b2c4fc2d8633a954d5a42ede1c025201954e3c9c3e5bd978734dc66d3fe</code><button type="button" data-copy="h2">Copy fingerprint</button></div>
+      <div class="hash"><span>SHA-256 fingerprint</span><code id="h2">aa50dc09749e210e9fb517d4e168f3439a123f374c5ca289f2efd5f055a15341</code><button type="button" data-copy="h2">Copy fingerprint</button></div>
     </article>
   </div>
   <div class="start">
@@ -174,6 +245,10 @@
       <li>The other device appears under <b>Connected now</b>. Add it, and accept the request there.</li>
       <li>Write your first message.</li>
     </ol>
+  </div>
+  <div class="start">
+    <h3>Keep a backup</h3>
+    <p>In <b>Settings</b>, <b>Make a backup</b> saves your identity, contacts and messages in Downloads, sealed with a passphrase you choose. On a new phone or PC, choose <b>Restore from a backup</b>. Nothing is uploaded, and without the passphrase nobody can open it, not even you.</p>
   </div>
 </section>
 </main>

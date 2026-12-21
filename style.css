@@ -1,6 +1,6 @@
 @font-face{font-family:"Martian Mono";src:url(fonts/martian-mono.woff2) format("woff2");font-weight:300 800;font-stretch:75% 112.5%;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 700;font-display:swap}
-:root{color-scheme:dark;--ground:#04150e;--field:#08241a;--deep:#0d3b29;--ink:#e3f7ea;--soft:#9cc5ae;--signal:#3df08a;--alert:#ffb54a;--ease:cubic-bezier(.2,.8,.2,1)}
+:root{--signal-rgb:61,240,138;color-scheme:dark;--ground:#04150e;--field:#08241a;--deep:#0d3b29;--ink:#e3f7ea;--soft:#9cc5ae;--signal:#3df08a;--alert:#ffb54a;--ease:cubic-bezier(.2,.8,.2,1)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:80px}
 body{margin:0;background:var(--ground);color:var(--ink);font:400 1.0625rem/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
@@ -202,3 +202,107 @@ h2:hover,nav a:hover,summary:hover,.figure:hover{animation:split .3s steps(4)}
   .carry{height:auto}
   .carry-pin{position:static;height:auto;padding-block:72px}
 }
+
+.history {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 52rem;
+  margin: 1.5rem auto 0;
+  padding: 0;
+  list-style: none;
+}
+.history details {
+  border: 1px solid var(--deep);
+  border-left: 3px solid var(--signal);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--field);
+}
+.history summary {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  cursor: pointer;
+  font-weight: 600;
+}
+.history summary .mono {
+  color: var(--signal);
+}
+.history time {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.history ul {
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+}
+.history li + li {
+  margin-top: 0.3rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  max-width: 52rem;
+  margin: 1.5rem auto 0;
+  border-bottom: 1px solid var(--deep);
+}
+.tabs button {
+  position: relative;
+  padding: 0.6rem 1.2rem;
+  border: 0;
+  color: var(--soft);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 200ms var(--ease);
+}
+.tabs button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--signal);
+  transform: scaleX(0);
+  transition: transform 260ms var(--ease);
+}
+.tabs button[aria-selected="true"] {
+  color: var(--signal);
+}
+.tabs button[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+.history[role="tabpanel"] {
+  margin-top: 1rem;
+  animation: tab-in 260ms var(--ease);
+}
+@keyframes tab-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabs button, .tabs button::after { transition: none; }
+  .history[role="tabpanel"] { animation: none; }
+}
+.history[hidden] {
+  display: none;
+}
+
+/* Themes, the same five as the app. */
+:root[data-theme="aqua"]{--ground:#03121a;--field:#072230;--deep:#0c3a44;--soft:#9cc8c9;--signal:#3ef0c8;--signal-rgb:62,240,200}
+:root[data-theme="aqua"] .hero h1{text-shadow:0 0 28px rgb(77 225 255 / .35)}
+:root[data-theme="glitch"]{--ground:#0a0710;--field:#160f22;--deep:#33204a;--ink:#f3e9ff;--soft:#c3a9d9;--signal:#4de1ff;--signal-rgb:77,225,255}
+:root[data-theme="glitch"] :is(h1,h2){text-shadow:-2px 0 #ff4fd8,2px 0 #4de1ff;animation:twitch 4.5s steps(1) infinite}
+:root[data-theme="error"]{--ground:#120606;--field:#200c0b;--deep:#4a1d18;--ink:#ffe9e4;--soft:#e0a99f;--signal:#ff6b5b;--signal-rgb:255,107,91;--alert:#f4b860}
+:root[data-theme="error"] .top{background-image:repeating-linear-gradient(-45deg,rgb(255 107 91 / .12) 0 10px,transparent 10px 20px)}
+:root[data-theme="hacker"]{--ground:#000;--field:#030a04;--deep:#0d3315;--ink:#b9ffc9;--soft:#6fcf86;--signal:#39ff6a;--signal-rgb:57,255,106}
+:root[data-theme="hacker"] body{font-family:"Martian Mono",Consolas,monospace}
+@keyframes twitch{0%,92%,100%{transform:none}93%{transform:translate(2px,-1px) skewX(-6deg)}95%{transform:translate(-2px,1px)}97%{transform:translate(1px,0) skewX(4deg)}}
+.theme-switch{flex:none;white-space:nowrap;margin-left:auto;padding:.4rem .8rem;border:1px solid var(--deep);border-radius:999px;color:var(--signal);background:var(--field);font:600 .8rem "Martian Mono",Consolas,monospace;cursor:pointer;transition:border-color .2s var(--ease),transform .2s var(--ease)}
+.theme-switch:hover{border-color:var(--signal)}
+.theme-switch:active{transform:scale(.95) rotate(-2deg)}
+body,.top,.band,.history details{transition:background-color .4s var(--ease),color .4s var(--ease),border-color .4s var(--ease)}
+@media (prefers-reduced-motion:reduce){:root[data-theme="glitch"] :is(h1,h2){animation:none}}
+.top .brand{white-space:nowrap}
+.logo-video{display:block;width:min(320px,70vw);height:auto;margin:0 0 1.5rem;border-radius:22px;background:#020b1c;box-shadow:0 0 0 1px rgba(var(--signal-rgb),.25),0 18px 60px -20px rgba(var(--signal-rgb),.55)}
+.top .brand img{border-radius:8px}
