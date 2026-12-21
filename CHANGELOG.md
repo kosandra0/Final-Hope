@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (not released yet)
+## 1.3.0 (2026-12-21)
 
 - New: answer a message: swipe it sideways, or choose Reply. The answer shows the message it answers; tap that to jump to it
 - New: "Seen 14:05:32" under your messages once the other person has opened them, with a setting to stop telling contacts when you've seen theirs
