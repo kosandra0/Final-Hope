@@ -803,3 +803,26 @@ test("the username form says what is wrong while typing, with the same rules as 
   await userEvent.type(field, "max_1");
   expect(screen.getByRole("alert").textContent).toBe("");
 });
+
+test("a diagnostics report is shown in full before it can be copied", async () => {
+  const asked: string[] = [];
+  backend({
+    load: () => snapshot(ready),
+    run_console: ({ input }) => {
+      asked.push(input as string);
+      return { kind: "text", text: "FINAL-HOPE 1.1.0 on windows x86_64\nWaiting here: 2" };
+    },
+  });
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Console" }));
+  expect(screen.queryByRole("button", { name: "Copy this report" })).toBeNull();
+  await userEvent.type(screen.getByLabelText("Command"), "diagnostics export{Enter}");
+  expect(await screen.findByText(/Waiting here: 2/)).toBeTruthy();
+  expect(asked).toEqual(["diagnostics"]);
+  expect(writeText).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Copy this report" }));
+  expect(writeText).toHaveBeenCalledWith("FINAL-HOPE 1.1.0 on windows x86_64\nWaiting here: 2");
+  expect(await screen.findByText("Copied")).toBeTruthy();
+});

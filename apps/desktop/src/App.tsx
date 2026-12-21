@@ -403,6 +403,9 @@ const COMMANDS = ["status", "peers", "routes", "queue", "privacy", "diagnostics"
 function Console() {
   const [lines, setLines] = useState<Line[]>([{ kind: "text", text: "Type help to see the commands." }]);
   const [input, setInput] = useState("");
+  // A report to copy, shown in full first. It holds counts and states, no names or keys.
+  const [report, setReport] = useState<string>();
+  const [copied, setCopied] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -414,10 +417,14 @@ function Console() {
 
   async function run(command: string) {
     add({ kind: "input", text: command });
+    const exporting = command.trim().toLowerCase() === "diagnostics export";
+    setReport(undefined);
+    setCopied(false);
     try {
-      const output = await api.runConsole(command);
+      const output = await api.runConsole(exporting ? "diagnostics" : command);
       if (output.kind === "clear") setLines([]);
       else add(output);
+      if (exporting && output.kind === "text") setReport(output.text);
     } catch (code) {
       add({ kind: "rejected", text: errorMessage(code) });
     }
@@ -431,6 +438,17 @@ function Console() {
         ))}
         <div ref={end} />
       </div>
+      {report && (
+        <div className="actions" role="group" aria-label="Diagnostics report">
+          <span className="muted">This is the whole report. It has no names, messages or keys.</span>
+          <button
+            onClick={() => void navigator.clipboard.writeText(report).then(() => setCopied(true), () => setCopied(false))}
+          >
+            Copy this report
+          </button>
+          <span role="status">{copied ? "Copied" : ""}</span>
+        </div>
+      )}
       <div className="actions" aria-label="Commands" role="group">
         {COMMANDS.map((command) => (
           <button key={command} className="mono" onClick={() => void run(command)}>{command}</button>

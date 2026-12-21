@@ -17,6 +17,7 @@ queue       Show how many messages wait, without their content
 transports  Show which connections exist in this version
 privacy     Show what is shared from this device
 diagnostics Show a summary without names, to pass on when you ask for help
+diagnostics export  Show that summary, then offer to copy it
 version     Show the app version
 clear       Clear the console";
 
