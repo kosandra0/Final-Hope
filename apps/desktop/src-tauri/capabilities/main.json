@@ -32,6 +32,7 @@
     "allow-search",
     "allow-set-muted",
     "allow-send-text",
+    "allow-send-reply",
     "allow-delete-messages",
     "allow-delete-message",
     "allow-files",

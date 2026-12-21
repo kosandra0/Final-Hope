@@ -110,6 +110,8 @@ pub(crate) struct Draft {
     pub file: Option<Id>,
     /// It says what became of a file, and is hidden.
     pub note: bool,
+    /// The shared ID of the message it answers.
+    pub reply_to: Option<Id>,
 }
 
 impl Draft {
@@ -153,7 +155,22 @@ pub struct Message {
     pub place: Option<SharedPlace>,
     /// If it is set, `text` is the name of the file.
     pub file: Option<FileInfo>,
+    /// The message it answers.
+    pub reply: Option<Quote>,
 }
+
+/// A short form of the message a reply answers.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Quote {
+    pub id: String,
+    /// It was written on this device.
+    pub outgoing: bool,
+    /// Empty when the message is gone or was never here.
+    pub text: String,
+}
+
+/// How much of the answered message a quote shows.
+const QUOTE_CHARS: usize = 120;
 
 /// Where someone says they were at one moment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -466,7 +483,33 @@ impl Core {
             alert: Alert::from_number(row.alert).map(Alert::name),
             place: self.read_place(row)?,
             file: self.file_info(row)?,
+            reply: self.quote(row)?,
         })
+    }
+
+    fn quote(&self, row: &MessageRow) -> Result<Option<Quote>, CoreError> {
+        let Some(id) = &row.reply_to else {
+            return Ok(None);
+        };
+        let mut quote = Quote {
+            id: hex(id),
+            outgoing: false,
+            text: String::new(),
+        };
+        for outgoing in [true, false] {
+            if let Some(answered) = self.storage.message(&row.contact, outgoing, id)? {
+                quote.outgoing = outgoing;
+                // A deleted or damaged message leaves the quote empty.
+                quote.text = self
+                    .read_text(&answered)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(QUOTE_CHARS)
+                    .collect();
+                break;
+            }
+        }
+        Ok(Some(quote))
     }
 
     fn read_place(&self, row: &MessageRow) -> Result<Option<SharedPlace>, CoreError> {
@@ -500,7 +543,13 @@ impl Core {
     }
 
     /// Saves a message to be sent whenever the contact can be reached.
-    pub(crate) fn queue_text(&self, key: &PublicKey, text: &str) -> Result<(), CoreError> {
+    /// `reply_to`: the shared ID of a message in this conversation that it answers.
+    pub(crate) fn queue_text(
+        &self,
+        key: &PublicKey,
+        text: &str,
+        reply_to: Option<Id>,
+    ) -> Result<(), CoreError> {
         if text.trim().is_empty() {
             return Err(CoreError::TextEmpty);
         }
@@ -511,15 +560,23 @@ impl Core {
         if contact.relationship == BLOCKED {
             return Err(CoreError::Blocked);
         }
+        if let Some(id) = reply_to {
+            let mut found = false;
+            for outgoing in [true, false] {
+                found |= self.storage.message(&contact.public_key, outgoing, &id)?.is_some();
+            }
+            if !found {
+                return Err(CoreError::UnknownMessage);
+            }
+        }
+        let draft = Draft {
+            reply_to,
+            ..Draft::default()
+        };
         self.storage.atomically(|| {
             // Writing to someone who sent a request accepts the request.
             self.storage.set_relationship(&contact.public_key, ADDED)?;
-            self.queue(
-                &contact.public_key,
-                text.as_bytes(),
-                &Draft::default(),
-                now_ms(),
-            )
+            self.queue(&contact.public_key, text.as_bytes(), &draft, now_ms())
         })
     }
 
@@ -562,6 +619,7 @@ impl Core {
             hidden: draft.is_hidden(),
             place: draft.place,
             file: draft.file.is_some(),
+            reply_to: draft.reply_to.map(|id| id.to_vec()),
         })?)
     }
 
@@ -792,7 +850,13 @@ impl Core {
                     let text = self.read_text(row)?;
                     match Alert::from_number(row.alert) {
                         Some(alert) => Content::Alert(alert, text),
-                        None => Content::Text(text),
+                        None => Content::Text {
+                            text,
+                            reply_to: row
+                                .reply_to
+                                .as_deref()
+                                .and_then(|id| id.try_into().ok()),
+                        },
                     }
                 };
                 let times = (row.created_at_ms, row.expires_at_ms);
@@ -1219,9 +1283,10 @@ impl Core {
             let mut pump = Vec::new();
             let mut group_news = None;
             let plain = match self.decrypt(peer, &body.payload)? {
-                Content::Text(text)
+                Content::Text { text, reply_to }
                     if !text.trim().is_empty() && text.chars().count() <= MAX_TEXT_CHARS =>
                 {
+                    draft.reply_to = reply_to;
                     text.into_bytes()
                 }
                 Content::Alert(alert, text) if text.chars().count() <= MAX_ALERT_CHARS => {
@@ -1331,6 +1396,7 @@ impl Core {
                 hidden,
                 place: draft.place,
                 file: draft.file.is_some(),
+                reply_to: draft.reply_to.map(|id| id.to_vec()),
             })?;
             self.storage.set_ack_pending(contact, &id)?;
             Ok(Some((self.acknowledge(peer, &id)?.1, news, pump)))
@@ -1511,7 +1577,7 @@ mod tests {
         let (_a, alice, _) = device("alice");
         let (_b, _bobby, bobby_peer) = device("bobby");
         alice.add_contact(&bobby_peer).unwrap();
-        alice.queue_text(&bobby_peer.key, "kept in the backup").unwrap();
+        alice.queue_text(&bobby_peer.key, "kept in the backup", None).unwrap();
         let file = alice.export_backup(WORDS).unwrap();
         assert!(matches!(alice.export_backup("too short"), Err(CoreError::BackupPassphraseShort)));
 
@@ -1549,7 +1615,7 @@ mod tests {
         let (_a, alice, alice_peer) = device("alice");
         let (_b, bobby, bobby_peer) = device("bobby");
         alice.add_contact(&bobby_peer).unwrap();
-        alice.queue_text(&bobby_peer.key, "hello").unwrap();
+        alice.queue_text(&bobby_peer.key, "hello", None).unwrap();
         let sent = alice.outbox(&bobby_peer).unwrap();
         let [Packet::Envelope(text)] = sent.as_slice() else {
             panic!("expected one message");

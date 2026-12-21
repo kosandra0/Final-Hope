@@ -94,6 +94,8 @@ pub enum CoreError {
     NoSpace,
     #[error("the group is not known")]
     UnknownGroup,
+    #[error("the message is not in this conversation")]
+    UnknownMessage,
     #[error("the name of the group is not valid")]
     BadGroupName,
     #[error("there is no room for more")]
@@ -166,6 +168,7 @@ impl CoreError {
             Self::FilesFull => "files_full",
             Self::NoSpace => "no_space",
             Self::UnknownGroup => "group_unknown",
+            Self::UnknownMessage => "message_unknown",
             Self::BadGroupName => "group_name_invalid",
             Self::GroupFull => "group_full",
             Self::GroupEmpty => "group_empty",

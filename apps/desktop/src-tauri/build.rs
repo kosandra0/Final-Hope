@@ -29,6 +29,7 @@ fn main() {
         "search",
         "set_muted",
         "send_text",
+        "send_reply",
         "delete_messages",
         "delete_message",
         "files",

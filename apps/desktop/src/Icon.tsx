@@ -16,6 +16,7 @@ const SHAPES = {
   voice: "M9 6.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3",
   muted: "M6 16.5V11a6 6 0 0 1 9.6-4.8M18 10.5v6H8.5M10 19.5a2.2 2.2 0 0 0 4 0M4 4l16 16",
   add: "M12 5v14M5 12h14",
+  close: "M6 6l12 12M18 6 6 18",
 } as const;
 
 export type IconName = keyof typeof SHAPES;

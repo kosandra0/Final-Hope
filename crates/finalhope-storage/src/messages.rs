@@ -49,11 +49,13 @@ pub struct MessageRow {
     pub place: bool,
     /// It offers a file.
     pub file: bool,
+    /// The shared ID of the message it answers.
+    pub reply_to: Option<Vec<u8>>,
 }
 
 pub(crate) const MESSAGE_COLUMNS: &str = "contact, outgoing, message_id, sealed, created_at_ms,
     expires_at_ms, state, envelope, attempts, unread, alert, sent_at_ms,
-    group_id, group_message, hidden, place, file";
+    group_id, group_message, hidden, place, file, reply_to";
 
 fn contact(row: &Row) -> rusqlite::Result<ContactRow> {
     Ok(ContactRow {
@@ -85,6 +87,7 @@ pub(crate) fn message(row: &Row) -> rusqlite::Result<MessageRow> {
         hidden: row.get(14)?,
         place: row.get(15)?,
         file: row.get(16)?,
+        reply_to: row.get(17)?,
     })
 }
 
@@ -241,9 +244,9 @@ impl Storage {
         self.change(
             "INSERT INTO messages (contact, outgoing, message_id, sealed, created_at_ms,
                 expires_at_ms, state, envelope, attempts, unread, alert, sent_at_ms,
-                group_id, group_message, hidden, place, file)
+                group_id, group_message, hidden, place, file, reply_to)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17)",
+                ?17, ?18)",
             params![
                 message.contact,
                 message.outgoing,
@@ -261,7 +264,8 @@ impl Storage {
                 message.group_message,
                 message.hidden,
                 message.place,
-                message.file
+                message.file,
+                message.reply_to
             ],
         )?;
         Ok(())
@@ -292,7 +296,7 @@ impl Storage {
                  ORDER BY id DESC LIMIT ?2"
             ),
             params![before, limit],
-            |row| Ok((row.get(17)?, message(row)?)),
+            |row| Ok((row.get(18)?, message(row)?)),
         )
     }
 

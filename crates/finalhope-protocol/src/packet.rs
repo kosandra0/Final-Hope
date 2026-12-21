@@ -221,7 +221,11 @@ impl Packet {
 /// The content of a decrypted envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
-    Text(String),
+    Text {
+        text: String,
+        /// The ID of the message this answers. Versions without replies show only the text.
+        reply_to: Option<Id>,
+    },
     /// The message with this ID is stored on the recipient's device.
     Delivered(Id),
     /// The text may be empty.
@@ -518,12 +522,19 @@ enum WireContentKind {
 struct WireContent {
     #[prost(oneof = "WireContentKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     kind: Option<WireContentKind>,
+    /// Outside the kinds, so that older versions skip it. Tags from 100 up are for such additions.
+    #[prost(bytes = "vec", optional, tag = "100")]
+    reply_to: Option<Vec<u8>>,
 }
 
 impl Content {
     pub fn encode(self) -> Vec<u8> {
+        let mut reply = None;
         let kind = match self {
-            Self::Text(text) => WireContentKind::Text(text),
+            Self::Text { text, reply_to } => {
+                reply = reply_to.map(|id| id.to_vec());
+                WireContentKind::Text(text)
+            }
             Self::Delivered(id) => WireContentKind::Delivered(id.to_vec()),
             Self::Alert(alert, text) => WireContentKind::Alert(WireAlert {
                 alert: alert as u32,
@@ -587,12 +598,21 @@ impl Content {
                 text,
             }),
         };
-        WireContent { kind: Some(kind) }.encode_to_vec()
+        WireContent {
+            kind: Some(kind),
+            reply_to: reply,
+        }
+        .encode_to_vec()
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        Some(match WireContent::decode(bytes).ok()?.kind? {
-            WireContentKind::Text(text) => Self::Text(text),
+        let wire = WireContent::decode(bytes).ok()?;
+        Some(match wire.kind? {
+            WireContentKind::Text(text) => Self::Text {
+                text,
+                // A damaged reference only loses the quote, not the message.
+                reply_to: wire.reply_to.and_then(|id| id.try_into().ok()),
+            },
             WireContentKind::Delivered(id) => Self::Delivered(id.try_into().ok()?),
             WireContentKind::Alert(wire) => Self::Alert(Alert::from_number(wire.alert)?, wire.text),
             WireContentKind::Place(wire) => {
@@ -761,13 +781,41 @@ mod tests {
                 text: "hi".into(),
             },
         ];
-        for content in [Content::Text("hé".into()), Content::Delivered([6; 16])]
+        let texts = [
+            Content::Text {
+                text: "hé".into(),
+                reply_to: None,
+            },
+            Content::Text {
+                text: "yes".into(),
+                reply_to: Some([4; 16]),
+            },
+        ];
+        for content in texts
             .into_iter()
+            .chain([Content::Delivered([6; 16])])
             .chain(alerts)
             .chain(groups)
         {
             assert_eq!(Content::decode(&content.clone().encode()), Some(content));
         }
+    }
+
+    /// What versions before replies decode: the same kinds, and nothing else.
+    #[derive(Clone, PartialEq, Message)]
+    struct ContentBeforeReplies {
+        #[prost(oneof = "WireContentKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+        kind: Option<WireContentKind>,
+    }
+
+    #[test]
+    fn a_reply_reads_as_plain_text_on_versions_without_replies() {
+        let reply = Content::Text {
+            text: "yes".into(),
+            reply_to: Some([4; 16]),
+        };
+        let old = ContentBeforeReplies::decode(reply.encode().as_slice()).unwrap();
+        assert_eq!(old.kind, Some(WireContentKind::Text("yes".into())));
     }
 
     #[test]

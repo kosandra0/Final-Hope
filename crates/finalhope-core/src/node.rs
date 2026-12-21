@@ -664,7 +664,17 @@ impl Node {
     pub fn send_text(&self, id: &str, text: &str) -> Result<(), CoreError> {
         let key = parse_key(id)?;
         let state = self.state();
-        state.core.queue_text(&key, text)?;
+        state.core.queue_text(&key, text, None)?;
+        state.pump(&key)
+    }
+
+    /// Sends a text that answers the message `reply_to` (its ID as shown) in this conversation.
+    pub fn send_reply(&self, id: &str, text: &str, reply_to: &str) -> Result<(), CoreError> {
+        let key = parse_key(id)?;
+        // A message ID is written like a group's.
+        let answered = parse_group(reply_to).map_err(|_| CoreError::UnknownMessage)?;
+        let state = self.state();
+        state.core.queue_text(&key, text, Some(answered))?;
         state.pump(&key)
     }
 

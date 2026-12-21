@@ -1215,6 +1215,74 @@ button.urgent:hover:enabled {
 .bubble.alert {
   background: #6d1b1b;
 }
+/* Answering: up and down still scroll; sideways pulls the message (Bubble.tsx). */
+.bubble {
+  touch-action: pan-y;
+  transition: transform 160ms ease-out;
+}
+.bubble[style*="translateX"] {
+  transition: none;
+}
+.log .quote {
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+  max-width: 100%;
+  min-height: 0;
+  margin: 0 0 0.25rem;
+  padding: 0.35rem 0.7rem;
+  text-align: left;
+  background: rgb(255 255 255 / 0.04);
+  border: 0;
+  border-left: 3px solid var(--fh-green);
+  border-radius: 8px;
+}
+.log .quote b {
+  font-size: 0.8rem;
+  color: var(--fh-green);
+}
+.log .quote span {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.85rem;
+  color: var(--fh-text-muted);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.composer {
+  flex-wrap: wrap;
+}
+.composer .replying {
+  display: flex;
+  flex-basis: 100%;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.35rem 0.35rem 0.35rem 0.8rem;
+  border-left: 3px solid var(--fh-green);
+  background: var(--fh-surface-raised);
+  border-radius: 8px;
+}
+.composer .replying > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.composer .replying b {
+  font-size: 0.85rem;
+  color: var(--fh-green);
+}
+.composer .replying .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer .replying button {
+  flex: none;
+  min-height: 2.4rem;
+  min-width: 2.4rem;
+  padding: 0;
+  border-radius: 50%;
+}
 .log span {
   font-size: 0.8rem;
 }
@@ -1322,8 +1390,56 @@ progress::-webkit-progress-value {
   border-radius: 1rem;
   transition: width 300ms linear;
 }
-input[type="file"] {
+/* File chooser in the app's own look (FilePick.tsx): the real input is unseen but still focusable. */
+.file-pick {
+  position: relative;
+  display: grid;
+  gap: 0.4rem;
+}
+.file-pick-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.file-pick-box {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
   min-height: 3rem;
+  padding: 0.35rem 0.8rem 0.35rem 0.35rem;
+  background: var(--fh-bg);
+  border: 1px dashed var(--fh-control-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 150ms, background-color 150ms;
+}
+.file-pick-box:hover {
+  border-color: var(--fh-green);
+}
+.file-pick-input:focus-visible + .file-pick-box {
+  outline: 2px solid var(--fh-green);
+  outline-offset: 2px;
+}
+.file-pick-input:disabled + .file-pick-box {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.file-pick-button {
+  flex: none;
+  min-height: 2.4rem;
+  padding: 0.55rem 1rem;
+  background: var(--fh-surface-raised);
+  border: 1px solid var(--fh-control-border);
+  border-radius: 8px;
+}
+.file-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fh-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat > .actions {
   margin-top: 0.5rem;

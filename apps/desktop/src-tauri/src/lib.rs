@@ -460,6 +460,11 @@ fn send_text(state: State<'_, AppState>, id: String, text: String) -> Result<(),
 }
 
 #[tauri::command(async)]
+fn send_reply(state: State<'_, AppState>, id: String, text: String, reply_to: String) -> Result<(), Code> {
+    state.with(|node| node.send_reply(&id, &text, &reply_to))
+}
+
+#[tauri::command(async)]
 fn delete_messages(state: State<'_, AppState>, id: String) -> Result<Snapshot, Code> {
     state.change(|node| node.delete_messages(&id))
 }
@@ -717,6 +722,7 @@ pub fn run() {
             search,
             set_muted,
             send_text,
+            send_reply,
             delete_messages,
             delete_message,
             files,

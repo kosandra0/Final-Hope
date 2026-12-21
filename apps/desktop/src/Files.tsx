@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { mayBeShown, Preview, Received } from "./Picture";
+import { FilePick } from "./FilePick";
 import { api, errorMessage, type Message, type Nearby, type Snapshot } from "./api";
 
 /** A whole number of the pieces that files are stored in. */
@@ -68,14 +69,14 @@ export function SendFile(props: { to: string; id: string; onSent: () => Promise<
   const busy = done !== undefined;
   return (
     <div className="share">
-      <label htmlFor="file">File to send to {props.to}</label>
-      <input
+      <FilePick
         id="file"
-        type="file"
+        label={`File to send to ${props.to}`}
+        file={file}
         disabled={busy}
-        onChange={(event) => {
+        onChoose={(chosen) => {
           setError(undefined);
-          setFile(event.target.files?.[0]);
+          setFile(chosen);
         }}
       />
       {file && <Preview file={file} />}

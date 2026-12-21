@@ -190,6 +190,27 @@ fn messages_flow_both_ways_and_are_confirmed() {
 }
 
 #[test]
+fn a_reply_shows_the_message_it_answers_on_both_sides() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (_wire, a_at_b, b_at_a) = friends(&a, &b);
+    a.node.send_text(&b_at_a, "lunch at one?").unwrap();
+    wait("the question", || b.messages(&a_at_b).len() == 1);
+    let question = b.messages(&a_at_b)[0].id.clone();
+    b.node.send_reply(&a_at_b, "yes", &question).unwrap();
+    wait("the answer", || a.messages(&b_at_a).len() == 2);
+    for (device, id, mine) in [(&a, &b_at_a, true), (&b, &a_at_b, false)] {
+        let answer = device.messages(id).pop().unwrap();
+        assert_eq!(answer.text, "yes");
+        let quote = answer.reply.expect("a quote");
+        assert_eq!((quote.id.as_str(), quote.outgoing), (question.as_str(), mine));
+        assert_eq!(quote.text, "lunch at one?");
+    }
+    // Only a message in this conversation can be answered.
+    assert!(b.node.send_reply(&a_at_b, "no", &"00".repeat(16)).is_err());
+    assert!(b.node.send_reply(&a_at_b, "no", "nonsense").is_err());
+}
+
+#[test]
 fn a_message_waits_for_the_contact_and_survives_restarts() {
     let (a, b) = (Device::new("alice"), Device::new("bobby"));
     let (wire, a_at_b, b_at_a) = friends(&a, &b);

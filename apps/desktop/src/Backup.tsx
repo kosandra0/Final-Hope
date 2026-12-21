@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { FilePick } from "./FilePick";
 import { api, errorMessage, type Snapshot } from "./api";
 
 const LEAST = 12;
@@ -95,8 +96,7 @@ export function RestoreBackup(props: { onDone: (snapshot: Snapshot) => void }) {
   }
   return (
     <form onSubmit={onSubmit} className="backup" aria-label="Restore from a backup">
-      <label htmlFor={`${id}-file`}>Backup file</label>
-      <input id={`${id}-file`} type="file" accept=".fhb" onChange={(event) => setFile(event.target.files?.[0])} />
+      <FilePick id={`${id}-file`} label="Backup file" accept=".fhb" file={file} onChoose={setFile} />
       <label htmlFor={`${id}-words`}>Passphrase</label>
       <input id={`${id}-words`} type="password" value={words} onChange={(event) => setWords(event.target.value)} autoComplete="current-password" />
       <p className="muted">All connections start off; turn on what you want afterwards. Stop using the old device.</p>

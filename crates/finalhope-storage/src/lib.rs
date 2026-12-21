@@ -131,6 +131,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE files ADD COLUMN shared BLOB;
     ",
+    // `reply_to`: the shared ID of the message this one answers.
+    "
+    ALTER TABLE messages ADD COLUMN reply_to BLOB;
+    ",
 ];
 
 mod carried;
@@ -374,6 +378,7 @@ mod tests {
             assert_eq!(messages.len(), 1, "from version {version}");
             assert_eq!(messages[0].sealed, [2, 3]);
             assert_eq!(messages[0].group_id, None);
+            assert_eq!(messages[0].reply_to, None);
             assert_eq!(storage.unread_count(&[0; 32]).unwrap(), 1);
         }
     }

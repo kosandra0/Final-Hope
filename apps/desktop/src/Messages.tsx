@@ -11,7 +11,7 @@ import { VoiceNote } from "./Voice";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
 import { Results } from "./Search";
-import { api, type Conversation, errorMessage, type Snapshot } from "./api";
+import { api, type Conversation, errorMessage, type Message, type Quote as QuoteOf, type Snapshot } from "./api";
 
 /** Says only what is known. "Delivered" needs a receipt from the other person's device. */
 export const STATES: Record<string, string> = {
@@ -179,8 +179,16 @@ export function MessageForm(props: {
   onError: (message: string | undefined) => void;
   /** Called again and again while the person writes, and once with `false` at the end. */
   onTyping?: (now: boolean) => void;
+  /** The message being answered. */
+  replying?: { to: string; text: string; cancel: () => void };
 }) {
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const replyingTo = props.replying?.to;
+  // Starting an answer puts the cursor where it is written.
+  useEffect(() => {
+    if (replyingTo) box.current?.focus();
+  }, [replyingTo]);
   const told = useRef(0);
   const tell = useRef(props.onTyping);
   tell.current = props.onTyping;
@@ -210,7 +218,17 @@ export function MessageForm(props: {
 
   return (
     <form className="composer" onSubmit={onSubmit}>
+      {props.replying && (
+        <div className="replying">
+          <span className="wide">
+            <b>Replying to {props.replying.to}</b>
+            <span className="muted">{props.replying.text || "A message"}</span>
+          </span>
+          <button type="button" aria-label="Don't reply" onClick={props.replying.cancel}><Icon name="close" /></button>
+        </div>
+      )}
       <textarea
+        ref={box}
         aria-label="Message"
         rows={1}
         placeholder="Write a message"
@@ -229,6 +247,18 @@ export function MessageForm(props: {
       />
       <button type="submit" className="main"><Icon name="send" /><span>Send</span></button>
     </form>
+  );
+}
+
+/** Above an answer: the message it answers. Tapping it shows that message. */
+function Quote(props: { quote: QuoteOf; person: string; onShow: () => void }) {
+  const who = props.quote.outgoing ? "you" : props.person;
+  const text = props.quote.text || "a message that isn't on this device any more";
+  return (
+    <button className="quote" aria-label={`Answers ${who}: ${text}`} onClick={props.onShow}>
+      <b>{props.quote.outgoing ? "You" : props.person}</b>
+      <span>{text}</span>
+    </button>
   );
 }
 
@@ -268,6 +298,7 @@ function Chat(props: {
   const { person, snapshot } = props;
   const [error, setError] = useState<string>();
   const [sharing, setSharing] = useState<"place" | "file" | "voice">();
+  const [answering, setAnswering] = useState<Message>();
   const log = useRef<HTMLOListElement>(null);
   const { messages, earlier } = useHistory({
     load: (limit) => api.messages(person.id, limit),
@@ -337,14 +368,24 @@ function Chat(props: {
               ) : message.place ? (
                 <PlaceNote place={message.place} own={message.outgoing} />
               ) : (
+                <>
+                {message.reply && (
+                  <Quote
+                    quote={message.reply}
+                    person={person.username}
+                    onShow={() => log.current?.querySelector(`[data-id="${message.reply!.id}"]`)?.scrollIntoView({ block: "center" })}
+                  />
+                )}
                 <Bubble
                   className={message.alert ? "alert" : undefined}
                   copy={message.text}
                   onDelete={() => run(api.deleteMessage(person.id, message.id, message.outgoing))}
+                  onReply={person.relationship === "added" && !message.alert ? () => setAnswering(message) : undefined}
                 >
                   {message.alert && <strong>Emergency alert: {ALERTS[message.alert]}{message.text && "\n"}</strong>}
                   {message.text}
                 </Bubble>
+                </>
               )}
               <span className="muted">
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -379,8 +420,18 @@ function Chat(props: {
         ) : (
           <>
             <MessageForm
-              send={(text) => api.sendText(person.id, text)}
-              onSent={props.onChange}
+              send={(text) => (answering ? api.sendReply(person.id, text, answering.id) : api.sendText(person.id, text))}
+              onSent={(next) => {
+                setAnswering(undefined);
+                props.onChange(next);
+              }}
+              replying={
+                answering && {
+                  to: answering.outgoing ? "your message" : person.username,
+                  text: answering.text,
+                  cancel: () => setAnswering(undefined),
+                }
+              }
               onError={setError}
               onTyping={(now) => void api.typing(person.id, now).catch(() => undefined)}
             />

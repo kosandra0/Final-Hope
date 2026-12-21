@@ -29,7 +29,10 @@ export type Conversation = {
   last_at_ms: number | null;
 };
 
-export type Message = { id: string; outgoing: boolean; text: string; created_at_ms: number; state: string; alert: AlertKind | null; place: Place | null; file: FileInfo | null };
+export type Message = { id: string; outgoing: boolean; text: string; created_at_ms: number; state: string; alert: AlertKind | null; place: Place | null; file: FileInfo | null; reply?: Quote | null };
+
+/** The message a reply answers. `text` is empty when that message is gone. */
+export type Quote = { id: string; outgoing: boolean; text: string };
 
 /** A file that a message offers. The text of that message is its name. */
 export type FileInfo = {
@@ -177,6 +180,7 @@ export const api = {
   search: (words: string) => invoke<Found[]>("search", { words }),
   setMuted: (id: string, muted: boolean) => invoke<Snapshot>("set_muted", { id, muted }),
   sendText: (id: string, text: string) => invoke<void>("send_text", { id, text }),
+  sendReply: (id: string, text: string, replyTo: string) => invoke<void>("send_reply", { id, text, replyTo }),
   deleteMessages: (id: string) => invoke<Snapshot>("delete_messages", { id }),
   deleteMessage: (chat: string, message: string, outgoing: boolean) =>
     invoke<Snapshot>("delete_message", { chat, message, outgoing }),
@@ -244,6 +248,7 @@ const MESSAGES: Record<string, string> = {
   files_full: "Files already use 1 GB in FINAL-HOPE. Delete messages with files you no longer need.",
   no_space: "There isn't enough free space on this device.",
   group_unknown: "That group isn't on this device.",
+  message_unknown: "That message isn't in this chat any more.",
   group_name_invalid: "Give the group a name of 1 to 40 ordinary characters.",
   group_full: "There is no room for more. A group can have 32 people.",
   group_empty: "Nobody else has joined this group yet.",

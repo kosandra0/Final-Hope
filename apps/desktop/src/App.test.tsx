@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AlertNote, Conversation, Group, GroupMessage, Message, Session, Snapshot } from "./api";
@@ -482,7 +482,12 @@ test("a file is offered in parts, and only after asking", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: "bobby" }));
   await userEvent.click(await screen.findByRole("button", { name: "Send a file" }));
+  // The app's own chooser, not the browser's "Choose file / No file chosen".
+  expect(screen.getByText("Choose a file")).toBeTruthy();
+  expect(screen.getByText("Nothing chosen yet")).toBeTruthy();
   await userEvent.upload(screen.getByLabelText("File to send to bobby"), new File(["a".repeat(1_048_576), "end"], "notes.txt"));
+  expect(screen.getByText("Choose another")).toBeTruthy();
+  expect(screen.getByText("notes.txt · 1.0 MB")).toBeTruthy();
   expect(screen.getByText(/Send notes.txt \(1.0 MB\) to bobby\?/)).toBeTruthy();
   expect(sent).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Send file" }));
@@ -986,4 +991,54 @@ test("search finds nearby people who are not added yet, and adds them", async ()
   expect(screen.queryByText(/Nothing found/)).toBeNull();
   await userEvent.click(add);
   expect(added).toEqual([{ id: "n1" }]);
+});
+
+const said = (id: string, outgoing: boolean, text: string, extra: Partial<Message> = {}): Message => ({
+  id, outgoing, text, created_at_ms: 1_700_000_000_000, state: "delivered", alert: null, place: null, file: null, ...extra,
+});
+
+test("a message can be answered, and the answer shows what it answers", async () => {
+  const replies: unknown[] = [];
+  const question = said("q1", false, "lunch at one?");
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [question, said("a1", true, "yes", { reply: { id: "q1", outgoing: false, text: "lunch at one?" } })],
+    send_reply: (args: unknown) => void replies.push(args),
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  // The answer quotes the question, with who wrote it.
+  const quote = await screen.findByRole("button", { name: "Answers bobby: lunch at one?" });
+  expect(quote).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "lunch at one?" }));
+  await userEvent.click(screen.getByRole("button", { name: "Reply" }));
+  expect(screen.getByText("Replying to bobby")).toBeTruthy();
+  await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "see you there{Enter}");
+  await vi.waitFor(() => expect(replies).toEqual([{ id: "b0b", text: "see you there", replyTo: "q1" }]));
+  await vi.waitFor(() => expect(screen.queryByText("Replying to bobby")).toBeNull());
+});
+
+test("swiping a message to the right answers it, and the answer can be cancelled", async () => {
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [said("q1", false, "lunch at one?")],
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  const bubble = await screen.findByRole("button", { name: "lunch at one?" });
+  fireEvent.pointerDown(bubble, { pointerId: 1, clientX: 10, clientY: 100, pointerType: "touch" });
+  fireEvent.pointerMove(bubble, { pointerId: 1, clientX: 50, clientY: 104, pointerType: "touch" });
+  fireEvent.pointerMove(bubble, { pointerId: 1, clientX: 100, clientY: 106, pointerType: "touch" });
+  fireEvent.pointerUp(bubble, { pointerId: 1, clientX: 100, clientY: 106, pointerType: "touch" });
+  expect(screen.getByText("Replying to bobby")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Don't reply" }));
+  expect(screen.queryByText("Replying to bobby")).toBeNull();
+  // A short or mostly upward move is scrolling, not a reply.
+  fireEvent.pointerDown(bubble, { pointerId: 2, clientX: 10, clientY: 100, pointerType: "touch" });
+  fireEvent.pointerMove(bubble, { pointerId: 2, clientX: 40, clientY: 20, pointerType: "touch" });
+  fireEvent.pointerUp(bubble, { pointerId: 2, clientX: 40, clientY: 20, pointerType: "touch" });
+  expect(screen.queryByText("Replying to bobby")).toBeNull();
 });
