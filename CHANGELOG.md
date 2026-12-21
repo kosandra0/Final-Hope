@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0 (not released yet)
+
+- New: answer a message: swipe it sideways, or choose Reply. The answer shows the message it answers; tap that to jump to it
+- New: "Seen 14:05:32" under your messages once the other person has opened them, with a setting to stop telling contacts when you've seen theirs
+- New: Settings > Notifications: show only "New message", who sent it, or who sent it and what it says. A locked phone still shows only "New message"
+- New: Windows shows a real notification for new messages while the window is hidden or in the background
+- New: Settings > App lock: a 4- or 6-digit PIN, asked when the app opens and after 30 seconds out of sight. After 5 wrong PINs, the next try has to wait. A forgotten PIN can't be reset
+- New: each theme has its own fonts, shapes and motion, and a moving background (Astra scenes). The dashboard radar is a real sweep that shows only the people who are really connected
+- New: a new message glitches for a second when it arrives or is sent, and scrolling adds a light glitch. "Reduce motion" turns all motion off
+- New: the file chooser matches the app
+- Fixed: on narrow windows, connection names no longer run under their buttons
+
 ## 1.2.0 (2026-12-21)
 
 - New: encrypted backup. Settings > Backup saves your identity, contacts, groups and messages in Downloads, sealed with a passphrase you choose (files and pictures are not included). On a new device, choose "Restore from a backup" on the first screen. Nothing is uploaded
