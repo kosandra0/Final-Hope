@@ -18,7 +18,7 @@ use finalhope_storage::{CarriedRow, ContactRow, MessageRow, SessionRow};
 use finalhope_username::Username;
 use serde::{Deserialize, Serialize};
 
-use crate::{Core, CoreError, Session, Unlocked, files::FileInfo, now_ms};
+use crate::{Core, CoreError, Session, Unlocked, files::FileInfo, groups::parse_group, now_ms};
 
 pub const MAX_TEXT_CHARS: usize = 4_000;
 const MAX_ALERT_CHARS: usize = 500;
@@ -157,6 +157,48 @@ pub struct Message {
     pub file: Option<FileInfo>,
     /// The message it answers.
     pub reply: Option<Quote>,
+    /// Ours only: when the recipient saw it, by the recipient's clock.
+    pub seen_at_ms: Option<i64>,
+}
+
+/// How long a note that we saw someone's messages waits to be accepted before it is sent again.
+const SEEN_RETRY_MS: i64 = 30_000;
+
+/// That we saw a contact's messages, until the contact accepts the note. Kept in the settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SeenNote {
+    up_to: Id,
+    at_ms: i64,
+    /// The receipt that last carried it.
+    sent_as: Option<Id>,
+    tried_ms: i64,
+}
+
+impl SeenNote {
+    fn setting(contact: &[u8]) -> String {
+        format!("seen_note:{}", hex(contact))
+    }
+
+    fn write(&self) -> String {
+        let sent_as = self.sent_as.map_or_else(|| "-".into(), |id| hex(&id));
+        format!("{} {} {} {}", hex(&self.up_to), self.at_ms, sent_as, self.tried_ms)
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let parts: Vec<&str> = text.split(' ').collect();
+        let [up_to, at_ms, sent_as, tried_ms] = parts[..] else {
+            return None;
+        };
+        Some(Self {
+            up_to: parse_group(up_to).ok()?,
+            at_ms: at_ms.parse().ok()?,
+            sent_as: match sent_as {
+                "-" => None,
+                id => Some(parse_group(id).ok()?),
+            },
+            tried_ms: tried_ms.parse().ok()?,
+        })
+    }
 }
 
 /// A short form of the message a reply answers.
@@ -405,8 +447,46 @@ impl Core {
         Ok(self.storage.set_verified(key.as_bytes(), verified)?)
     }
 
+    /// Also notes, for the contact, that we saw its messages, if we share that.
     pub(crate) fn mark_read(&self, key: &PublicKey) -> Result<bool, CoreError> {
-        Ok(self.storage.mark_read(key.as_bytes())?)
+        let contact = key.as_bytes();
+        let was_unread = self.storage.mark_read(contact)?;
+        if was_unread
+            && self.shows_seen()?
+            && let Some(up_to) = self.storage.latest_received(contact)?
+            && let Ok(up_to) = Id::try_from(up_to.as_slice())
+        {
+            let note = SeenNote {
+                up_to,
+                at_ms: now_ms(),
+                sent_as: None,
+                tried_ms: 0,
+            };
+            self.storage.set_setting(&SeenNote::setting(contact), &note.write())?;
+        }
+        Ok(was_unread)
+    }
+
+    /// The note that we saw the contact's messages, if it is due.
+    fn seen_note(&self, peer: &Peer) -> Result<Option<Packet>, CoreError> {
+        let setting = SeenNote::setting(peer.key.as_bytes());
+        let Some(mut note) = self.storage.setting(&setting)?.as_deref().and_then(SeenNote::read) else {
+            return Ok(None);
+        };
+        let now = now_ms();
+        if note.sent_as.is_some() && now - note.tried_ms < SEEN_RETRY_MS {
+            return Ok(None);
+        }
+        let receipt = random_id().map_err(|_| E2eeError::Randomness)?;
+        let content = Content::Seen {
+            up_to: note.up_to,
+            at_ms: u64::try_from(note.at_ms).unwrap_or(0),
+        };
+        let bytes = self.envelope(peer, Kind::DeliveryAck, receipt, (now, now + LIFETIME_MS), content)?;
+        note.sent_as = Some(receipt);
+        note.tried_ms = now;
+        self.storage.set_setting(&setting, &note.write())?;
+        Ok(Some(Packet::Envelope(bytes)))
     }
 
     pub(crate) fn conversations(&self) -> Result<Vec<Conversation>, CoreError> {
@@ -484,6 +564,7 @@ impl Core {
             place: self.read_place(row)?,
             file: self.file_info(row)?,
             reply: self.quote(row)?,
+            seen_at_ms: row.seen_at_ms.filter(|_| row.outgoing),
         })
     }
 
@@ -620,6 +701,7 @@ impl Core {
             place: draft.place,
             file: draft.file.is_some(),
             reply_to: draft.reply_to.map(|id| id.to_vec()),
+            seen_at_ms: None,
         })?)
     }
 
@@ -813,7 +895,9 @@ impl Core {
             return Ok(Vec::new());
         }
         self.expire()?;
-        self.storage.atomically(|| self.take_waiting(peer))
+        let mut packets = self.storage.atomically(|| self.take_waiting(peer))?;
+        packets.extend(self.seen_note(peer)?);
+        Ok(packets)
     }
 
     fn take_waiting(&self, peer: &Peer) -> Result<Vec<Packet>, CoreError> {
@@ -1397,6 +1481,7 @@ impl Core {
                 place: draft.place,
                 file: draft.file.is_some(),
                 reply_to: draft.reply_to.map(|id| id.to_vec()),
+                seen_at_ms: None,
             })?;
             self.storage.set_ack_pending(contact, &id)?;
             Ok(Some((self.acknowledge(peer, &id)?.1, news, pump)))
@@ -1429,14 +1514,20 @@ impl Core {
             return Ok(vec![Packet::Rejected(id, Reason::Refused)]);
         }
         let result = self.storage.atomically(|| {
-            let Content::Delivered(delivered) = self.decrypt(peer, &body.payload)? else {
-                return Ok(());
-            };
-            if let Some(row) = self.storage.message(contact, true, &delivered)?
-                && let Some(state) = step(&row, DeliveryState::Delivered)
-            {
-                self.storage
-                    .update_outgoing(&row, state, None, row.attempts)?;
+            match self.decrypt(peer, &body.payload)? {
+                Content::Delivered(delivered) => {
+                    if let Some(row) = self.storage.message(contact, true, &delivered)?
+                        && let Some(state) = step(&row, DeliveryState::Delivered)
+                    {
+                        self.storage
+                            .update_outgoing(&row, state, None, row.attempts)?;
+                    }
+                }
+                Content::Seen { up_to, at_ms } => {
+                    let at_ms = i64::try_from(at_ms).unwrap_or(i64::MAX);
+                    self.storage.mark_seen(contact, &up_to, at_ms)?;
+                }
+                _ => {}
             }
             Ok::<_, CoreError>(())
         });
@@ -1452,6 +1543,13 @@ impl Core {
     /// The linked device has stored or handled one of our envelopes.
     pub(crate) fn accepted(&self, peer: &Peer, id: &Id) -> Result<(), CoreError> {
         let contact = peer.key.as_bytes();
+        let setting = SeenNote::setting(contact);
+        if let Some(note) = self.storage.setting(&setting)?.as_deref().and_then(SeenNote::read)
+            && note.sent_as == Some(*id)
+        {
+            // An empty setting means there is no note.
+            return Ok(self.storage.set_setting(&setting, "")?);
+        }
         if !self.storage.ack_accepted(contact, id)?
             && let Some(row) = self.storage.message(contact, true, id)?
             && let Some(state) = step(&row, DeliveryState::SentToPeer)

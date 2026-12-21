@@ -135,6 +135,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE messages ADD COLUMN reply_to BLOB;
     ",
+    // `seen_at_ms`: for our own messages, when the recipient says they saw them, by its clock.
+    "
+    ALTER TABLE messages ADD COLUMN seen_at_ms INTEGER;
+    ",
 ];
 
 mod carried;
@@ -379,6 +383,7 @@ mod tests {
             assert_eq!(messages[0].sealed, [2, 3]);
             assert_eq!(messages[0].group_id, None);
             assert_eq!(messages[0].reply_to, None);
+            assert_eq!(messages[0].seen_at_ms, None);
             assert_eq!(storage.unread_count(&[0; 32]).unwrap(), 1);
         }
     }

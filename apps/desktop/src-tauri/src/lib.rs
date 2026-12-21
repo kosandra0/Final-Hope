@@ -133,6 +133,11 @@ fn set_shows_typing(state: State<'_, AppState>, enabled: bool) -> Result<Snapsho
 }
 
 #[tauri::command(async)]
+fn set_shows_seen(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_shows_seen(enabled))
+}
+
+#[tauri::command(async)]
 fn set_keep_days(state: State<'_, AppState>, days: u32) -> Result<Snapshot, Code> {
     state.change(|node| node.set_keep_days(days))
 }
@@ -703,6 +708,7 @@ pub fn run() {
             set_background,
             set_relay,
             set_shows_typing,
+            set_shows_seen,
             typing,
             set_keep_days,
             send_alert,

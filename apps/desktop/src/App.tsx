@@ -564,6 +564,26 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
           type is not sent before you press Send.
         </p>
       </section>
+      <section aria-labelledby="seen">
+        <h2 id="seen">Seen</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.shows_seen}
+            onChange={(event) => {
+              setError(undefined);
+              api
+                .setShowsSeen(event.target.checked)
+                .then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Tell contacts when I've seen their messages
+        </label>
+        <p className="muted">
+          When you open a chat, the other person sees "Seen" and the time under their messages. Turning this off stops it
+          from now on. Groups don't show it.
+        </p>
+      </section>
       <section aria-labelledby="backup">
         <h2 id="backup">Backup</h2>
         <MakeBackup />

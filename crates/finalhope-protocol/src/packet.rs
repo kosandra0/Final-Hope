@@ -228,6 +228,9 @@ pub enum Content {
     },
     /// The message with this ID is stored on the recipient's device.
     Delivered(Id),
+    /// The recipient saw the messages up to and including this one, at this time by its clock.
+    /// Travels as a receipt, so versions without it take it for one more `Delivered`.
+    Seen { up_to: Id, at_ms: u64 },
     /// The text may be empty.
     Alert(Alert, String),
     /// From the owner of a group: who is in it now. Also an invitation.
@@ -525,12 +528,18 @@ struct WireContent {
     /// Outside the kinds, so that older versions skip it. Tags from 100 up are for such additions.
     #[prost(bytes = "vec", optional, tag = "100")]
     reply_to: Option<Vec<u8>>,
+    #[prost(uint64, optional, tag = "101")]
+    seen_at_ms: Option<u64>,
 }
 
 impl Content {
     pub fn encode(self) -> Vec<u8> {
-        let mut reply = None;
+        let (mut reply, mut seen) = (None, None);
         let kind = match self {
+            Self::Seen { up_to, at_ms } => {
+                seen = Some(at_ms);
+                WireContentKind::Delivered(up_to.to_vec())
+            }
             Self::Text { text, reply_to } => {
                 reply = reply_to.map(|id| id.to_vec());
                 WireContentKind::Text(text)
@@ -601,6 +610,7 @@ impl Content {
         WireContent {
             kind: Some(kind),
             reply_to: reply,
+            seen_at_ms: seen,
         }
         .encode_to_vec()
     }
@@ -613,7 +623,13 @@ impl Content {
                 // A damaged reference only loses the quote, not the message.
                 reply_to: wire.reply_to.and_then(|id| id.try_into().ok()),
             },
-            WireContentKind::Delivered(id) => Self::Delivered(id.try_into().ok()?),
+            WireContentKind::Delivered(id) => match wire.seen_at_ms {
+                Some(at_ms) => Self::Seen {
+                    up_to: id.try_into().ok()?,
+                    at_ms,
+                },
+                None => Self::Delivered(id.try_into().ok()?),
+            },
             WireContentKind::Alert(wire) => Self::Alert(Alert::from_number(wire.alert)?, wire.text),
             WireContentKind::Place(wire) => {
                 let place = Place {
@@ -793,7 +809,13 @@ mod tests {
         ];
         for content in texts
             .into_iter()
-            .chain([Content::Delivered([6; 16])])
+            .chain([
+                Content::Delivered([6; 16]),
+                Content::Seen {
+                    up_to: [6; 16],
+                    at_ms: 1_700_000_000_123,
+                },
+            ])
             .chain(alerts)
             .chain(groups)
         {
@@ -816,6 +838,16 @@ mod tests {
         };
         let old = ContentBeforeReplies::decode(reply.encode().as_slice()).unwrap();
         assert_eq!(old.kind, Some(WireContentKind::Text("yes".into())));
+    }
+
+    #[test]
+    fn a_seen_note_is_a_repeated_receipt_on_versions_without_it() {
+        let seen = Content::Seen {
+            up_to: [6; 16],
+            at_ms: 5,
+        };
+        let old = ContentBeforeReplies::decode(seen.encode().as_slice()).unwrap();
+        assert_eq!(old.kind, Some(WireContentKind::Delivered(vec![6; 16])));
     }
 
     #[test]

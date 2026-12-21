@@ -29,7 +29,7 @@ export type Conversation = {
   last_at_ms: number | null;
 };
 
-export type Message = { id: string; outgoing: boolean; text: string; created_at_ms: number; state: string; alert: AlertKind | null; place: Place | null; file: FileInfo | null; reply?: Quote | null };
+export type Message = { id: string; outgoing: boolean; text: string; created_at_ms: number; state: string; alert: AlertKind | null; place: Place | null; file: FileInfo | null; reply?: Quote | null; seen_at_ms?: number | null };
 
 /** The message a reply answers. `text` is empty when that message is gone. */
 export type Quote = { id: string; outgoing: boolean; text: string };
@@ -111,6 +111,8 @@ export type Snapshot = {
   relay: boolean;
   /** Let contacts see when we are writing to them. */
   shows_typing: boolean;
+  /** Contacts are told when their messages were seen here. */
+  shows_seen: boolean;
   /** Our messages that were not delivered yet. */
   waiting: number;
   /** Days that messages are kept on this device, or 0 for ever. */
@@ -154,6 +156,7 @@ export const api = {
   setReducedMotion: (enabled: boolean) => invoke<Snapshot>("set_reduced_motion", { enabled }),
   setBackground: (enabled: boolean) => invoke<Snapshot>("set_background", { enabled }),
   setShowsTyping: (enabled: boolean) => invoke<Snapshot>("set_shows_typing", { enabled }),
+  setShowsSeen: (enabled: boolean) => invoke<Snapshot>("set_shows_seen", { enabled }),
   setKeepDays: (days: number) => invoke<Snapshot>("set_keep_days", { days }),
   typing: (id: string, now: boolean) => invoke<void>("typing", { id, now }),
   setRelay: (enabled: boolean) => invoke<Snapshot>("set_relay", { enabled }),

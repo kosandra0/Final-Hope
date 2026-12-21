@@ -51,11 +51,13 @@ pub struct MessageRow {
     pub file: bool,
     /// The shared ID of the message it answers.
     pub reply_to: Option<Vec<u8>>,
+    /// Ours only: when the recipient saw it, by its clock. Never written by `add_message`.
+    pub seen_at_ms: Option<i64>,
 }
 
 pub(crate) const MESSAGE_COLUMNS: &str = "contact, outgoing, message_id, sealed, created_at_ms,
     expires_at_ms, state, envelope, attempts, unread, alert, sent_at_ms,
-    group_id, group_message, hidden, place, file, reply_to";
+    group_id, group_message, hidden, place, file, reply_to, seen_at_ms";
 
 fn contact(row: &Row) -> rusqlite::Result<ContactRow> {
     Ok(ContactRow {
@@ -88,6 +90,7 @@ pub(crate) fn message(row: &Row) -> rusqlite::Result<MessageRow> {
         place: row.get(15)?,
         file: row.get(16)?,
         reply_to: row.get(17)?,
+        seen_at_ms: row.get(18)?,
     })
 }
 
@@ -296,7 +299,7 @@ impl Storage {
                  ORDER BY id DESC LIMIT ?2"
             ),
             params![before, limit],
-            |row| Ok((row.get(18)?, message(row)?)),
+            |row| Ok((row.get(19)?, message(row)?)),
         )
     }
 
@@ -543,6 +546,32 @@ impl Storage {
              WHERE contact = ?1 AND unread = 1 AND group_id IS NULL",
             [contact],
         )
+    }
+
+    /// The ID of the newest message received from a contact outside groups.
+    pub fn latest_received(&self, contact: &[u8]) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT message_id FROM messages
+                 WHERE contact = ?1 AND outgoing = 0 AND group_id IS NULL AND hidden = 0
+                 ORDER BY id DESC LIMIT 1",
+                [contact],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Notes when the contact saw our messages, up to and including `up_to`.
+    /// Earlier notes are kept. Returns whether anything changed.
+    pub fn mark_seen(&self, contact: &[u8], up_to: &[u8], at_ms: i64) -> Result<bool> {
+        Ok(self.change(
+            "UPDATE messages SET seen_at_ms = ?3
+             WHERE contact = ?1 AND outgoing = 1 AND group_id IS NULL AND seen_at_ms IS NULL
+               AND id <= (SELECT id FROM messages
+                          WHERE contact = ?1 AND outgoing = 1 AND message_id = ?2)",
+            params![contact, up_to, at_ms],
+        )? > 0)
     }
 
     /// Returns whether there was anything unread.

@@ -195,6 +195,7 @@ pub struct Snapshot {
     pub relay: bool,
     /// Let contacts see when we are writing to them.
     pub shows_typing: bool,
+    pub shows_seen: bool,
     /// Our messages that were not delivered yet.
     pub waiting: usize,
     /// Days that messages are kept on this device, or 0 for ever.
@@ -302,6 +303,7 @@ impl Node {
             background: state.core.background_wanted()?,
             relay: state.core.relay_wanted()?,
             shows_typing: state.core.shows_typing()?,
+            shows_seen: state.core.shows_seen()?,
             waiting: state.core.unfinished_states()?.len(),
             keep_days: state.core.keep_days()?,
             carried: state.core.carried_count()?,
@@ -704,6 +706,12 @@ impl Node {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.state().core.set_shows_typing(shown)
+    }
+
+    pub fn set_shows_seen(&self, shown: bool) -> Result<(), CoreError> {
+        self.state().core.set_shows_seen(shown)?;
+        self.changed();
+        Ok(())
     }
 
     /// Deletes the messages with a contact, or in a group, on this device only.

@@ -389,7 +389,10 @@ function Chat(props: {
               )}
               <span className="muted">
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                {message.outgoing && !(message.file && message.state === "delivered") && ` · ${STATES[message.state] ?? message.state}`}
+                {message.outgoing &&
+                  (message.seen_at_ms
+                    ? ` · Seen ${new Date(message.seen_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                    : !(message.file && message.state === "delivered") && ` · ${STATES[message.state] ?? message.state}`)}
               </span>
             </li>
           </Fragment>

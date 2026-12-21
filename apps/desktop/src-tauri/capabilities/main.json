@@ -13,6 +13,7 @@
     "allow-set-background",
     "allow-set-relay",
     "allow-set-shows-typing",
+    "allow-set-shows-seen",
     "allow-typing",
     "allow-set-keep-days",
     "allow-send-alert",

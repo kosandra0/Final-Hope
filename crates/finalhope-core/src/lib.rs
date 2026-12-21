@@ -49,6 +49,7 @@ const BACKGROUND: &str = "background";
 const RELAY: &str = "relay";
 const KEEP_DAYS: &str = "keep_days";
 const HIDE_TYPING: &str = "hide_typing";
+const HIDE_SEEN: &str = "hide_seen";
 /// Followed by the ID of a contact or group.
 const MUTED: &str = "muted/";
 
@@ -482,6 +483,15 @@ impl Core {
 
     pub fn set_shows_typing(&self, shown: bool) -> Result<(), CoreError> {
         self.turn(HIDE_TYPING, !shown)
+    }
+
+    /// Tell contacts when we saw their messages.
+    pub fn shows_seen(&self) -> Result<bool, CoreError> {
+        Ok(!self.is_on(HIDE_SEEN)?)
+    }
+
+    pub fn set_shows_seen(&self, shown: bool) -> Result<(), CoreError> {
+        self.turn(HIDE_SEEN, !shown)
     }
 
     /// How many days messages are kept on this device. 0 is for ever.

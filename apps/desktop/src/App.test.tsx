@@ -28,6 +28,7 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   background: false,
   relay: false,
   shows_typing: true,
+  shows_seen: true,
   keep_days: 0,
   waiting: 0,
   carried: 0,
@@ -1041,4 +1042,36 @@ test("swiping a message to the right answers it, and the answer can be cancelled
   fireEvent.pointerMove(bubble, { pointerId: 2, clientX: 40, clientY: 20, pointerType: "touch" });
   fireEvent.pointerUp(bubble, { pointerId: 2, clientX: 40, clientY: 20, pointerType: "touch" });
   expect(screen.queryByText("Replying to bobby")).toBeNull();
+});
+
+test("a message the other person saw says when, to the second", async () => {
+  const seenAt = new Date(2026, 11, 21, 13, 5, 22).getTime();
+  backend({
+    load: () => snapshot(ready, false, { conversations: [bobby] }),
+    messages: () => [said("m1", true, "on my way", { seen_at_ms: seenAt }), said("m2", true, "almost there")],
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
+  const time = new Date(seenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  expect(await screen.findByText(new RegExp(`Seen ${time}`))).toBeTruthy();
+  expect(screen.getAllByText(/Delivered/)).toHaveLength(1);
+});
+
+test("people can stop telling others that they saw their messages", async () => {
+  const asked: unknown[] = [];
+  backend({
+    load: () => snapshot(ready, false),
+    set_shows_seen: (args: unknown) => {
+      asked.push(args);
+      return snapshot(ready, false, { shows_seen: false });
+    },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const box = screen.getByRole("checkbox", { name: "Tell contacts when I've seen their messages" });
+  expect((box as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(box);
+  expect(asked).toEqual([{ enabled: false }]);
+  await vi.waitFor(() => expect((box as HTMLInputElement).checked).toBe(false));
 });

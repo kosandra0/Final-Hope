@@ -211,6 +211,40 @@ fn a_reply_shows_the_message_it_answers_on_both_sides() {
 }
 
 #[test]
+fn opening_a_chat_tells_the_sender_when_its_messages_were_seen() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (_wire, a_at_b, b_at_a) = friends(&a, &b);
+    a.node.send_text(&b_at_a, "one").unwrap();
+    a.node.send_text(&b_at_a, "two").unwrap();
+    wait("receipts", || delivered(&a, &b_at_a));
+    assert!(a.messages(&b_at_a).iter().all(|m| m.seen_at_ms.is_none()));
+    // Bobby opens the chat.
+    let before = now_ms();
+    assert_eq!(b.messages(&a_at_b).len(), 2);
+    wait("seen", || a.messages(&b_at_a).iter().all(|m| m.seen_at_ms.is_some()));
+    let seen = a.messages(&b_at_a)[1].seen_at_ms.unwrap();
+    assert!(seen >= before - 1000, "{seen} {before}");
+    // Received messages are never marked as seen by us.
+    assert!(b.messages(&a_at_b).iter().all(|m| m.seen_at_ms.is_none()));
+
+    // Someone who doesn't share it isn't asked to.
+    b.node.set_shows_seen(false).unwrap();
+    assert!(!b.node.snapshot().unwrap().shows_seen);
+    a.node.send_text(&b_at_a, "three").unwrap();
+    wait("receipt", || delivered(&a, &b_at_a));
+    assert_eq!(b.messages(&a_at_b).len(), 3);
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(a.messages(&b_at_a)[2].seen_at_ms, None);
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+#[test]
 fn a_message_waits_for_the_contact_and_survives_restarts() {
     let (a, b) = (Device::new("alice"), Device::new("bobby"));
     let (wire, a_at_b, b_at_a) = friends(&a, &b);

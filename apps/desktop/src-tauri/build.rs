@@ -10,6 +10,7 @@ fn main() {
         "set_background",
         "set_relay",
         "set_shows_typing",
+        "set_shows_seen",
         "typing",
         "set_keep_days",
         "send_alert",
