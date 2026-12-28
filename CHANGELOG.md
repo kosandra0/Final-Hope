@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-28)
+
+### New
+- Event motions in the app's look: a short "signal" opening when the app starts, a pulse beside a message while it is sent, a breaking motion when it couldn't be delivered, an opening lock when you verify a contact, and a warning in the chat title when the connection to them drops. They stand still with reduced motion.
+
 ## 1.5.1 (2026-12-28)
 
 - New: the first time you record a voice note, FINAL-HOPE asks for the microphone in its own window, in the look's colours. On Windows the browser's permission bubble with a web address no longer appears

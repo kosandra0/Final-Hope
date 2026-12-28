@@ -1183,6 +1183,7 @@ button.urgent:hover:enabled {
   stroke-width: 1.2;
 }
 .chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -3504,4 +3505,53 @@ html.framed[data-maximised] .window {
 }
 @media (prefers-reduced-motion: reduce) {
   .permit-emblem span { animation: none; }
+}
+
+/* Event motions (Motion.tsx), from the owner's glitch-themed UI motions. */
+.motion {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.motion-inline {
+  display: inline-block;
+  width: 1.4em;
+  height: 1.4em;
+  margin-inline-end: 0.3em;
+  vertical-align: -0.4em;
+}
+.launch {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #03090f;
+  animation: launch-out 1.6s var(--fh-ease) forwards;
+}
+@keyframes launch-out {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+.moment {
+  position: absolute;
+  inset-inline: 0;
+  top: 4.5rem;
+  margin-inline: auto;
+  width: min(20rem, 80%);
+  aspect-ratio: 1000 / 530;
+  z-index: 5;
+  pointer-events: none;
+  border: 1px solid var(--fh-border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 2rem var(--fh-glow);
+  animation: moment 2.2s var(--fh-ease) forwards;
+}
+@keyframes moment {
+  0% { opacity: 0; transform: scale(0.94); }
+  12%, 82% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+:root[data-reduced-motion="true"] .moment { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .moment { animation: none; }
 }

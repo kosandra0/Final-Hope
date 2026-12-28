@@ -21,6 +21,7 @@ import { Icon } from "./Icon";
 import { Messages } from "./Messages";
 import { ROUTES } from "./routes";
 import { Signal } from "./Signal";
+import { Launch } from "./Launch";
 
 const VIEWS = ["Dashboard", "Messages", "Emergency", "Console", "Settings"] as const;
 type View = (typeof VIEWS)[number];
@@ -254,6 +255,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   };
   return (
     <div className="shell">
+      <Launch still={still} />
       <Backdrop still={still} />
       <Field still={still} own={false} />
       <nav aria-label="Main" data-collapsed={collapsed || undefined} style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>

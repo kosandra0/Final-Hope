@@ -9,6 +9,7 @@ import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
 import { VoiceButton } from "./Recorder";
 import { useFresh } from "./Effects";
+import { Motion, stillMotion } from "./Motion";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
 import { ContactSheet } from "./Profile";
@@ -28,6 +29,37 @@ export const STATES: Record<string, string> = {
   expired: "Not confirmed before it expired",
   cancelled: "Cancelled",
 };
+
+/** The motion beside a message's state while it travels or after it failed. */
+const MOTION_OF: Record<string, "relay" | "loss" | undefined> = {
+  transmitting: "relay",
+  failed_retryable: "loss",
+  failed_permanent: "loss",
+};
+/** How long the verified and link-lost motions show. */
+export const MOMENT_MS = 2200;
+
+/**
+ * A short motion when something changes in this chat: the person became verified, or the link to them
+ * dropped. Nothing on opening the chat.
+ */
+export function useMoment(verified: boolean, linked: boolean): "granted" | "error" | undefined {
+  const [moment, setMoment] = useState<"granted" | "error">();
+  const before = useRef({ verified, linked });
+  // Kept outside the effect, so a later change can't cancel the end of a motion that is showing.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const was = before.current;
+    before.current = { verified, linked };
+    const next = !was.verified && verified ? "granted" : was.linked && !linked ? "error" : undefined;
+    if (!next) return;
+    setMoment(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setMoment(undefined), MOMENT_MS);
+  }, [verified, linked]);
+  return moment;
+}
 
 /** While someone writes, others are told this often. They forget it after 7 seconds. */
 const TYPING_EVERY_MS = 4000;
@@ -409,6 +441,8 @@ function Chat(props: {
   });
   const fresh = useFresh(messages.map((message) => `${message.outgoing}${message.id}`), loaded);
   const link = snapshot.nearby.find(({ id }) => id === person.id);
+  const still = stillMotion(snapshot.reduced_motion);
+  const moment = useMoment(person.verified, Boolean(link));
 
   const run = (change: Promise<Snapshot>) => {
     setError(undefined);
@@ -436,11 +470,17 @@ function Chat(props: {
           </h2>
           <p className="muted">
             <span role="status">{link?.typing && `${person.username} is typing…`}</span>
+            {moment === "error" && <Motion kind="error" mini still={still} className="motion-inline" />}
             {link?.typing ? " " : link ? `Connected over ${ROUTES[link.route]} · ` : "Not connected · "}
             {!link?.typing && (person.verified ? "Verified" : "Not verified")}
           </p>
         </div>
       </header>
+      {moment === "granted" && (
+        <div className="moment" role="status">
+          <Motion kind="granted" start={0.2} still={still} label={`${person.username} is verified`} />
+        </div>
+      )}
       {profile && (
         <ContactSheet
           id={person.id}
@@ -518,6 +558,9 @@ function Chat(props: {
                 </>
               )}
               <span className="muted">
+                {message.outgoing && !message.seen_at_ms && MOTION_OF[message.state] && (
+                  <Motion kind={MOTION_OF[message.state]!} mini still={still} className="motion-inline" />
+                )}
                 {new Date(message.created_at_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 {message.outgoing &&
                   (message.seen_at_ms
