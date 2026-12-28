@@ -17,7 +17,8 @@ export function when(ms: number, now = Date.now()): string {
 }
 
 /** A panel over the app. Esc, Close or a tap outside closes it, and focus goes back. */
-export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+/** `keep`: a click on the backdrop leaves it open (for a dialog that opens under a finger). */
+export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; className?: string; keep?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const close = useRef(props.onClose);
   close.current = props.onClose;
@@ -37,7 +38,7 @@ export function Sheet(props: { title: string; onClose: () => void; children: Rea
     };
   }, []);
   return (
-    <div className="sheet-layer" onClick={(event) => event.target === event.currentTarget && props.onClose()}>
+    <div className="sheet-layer" onClick={(event) => !props.keep && event.target === event.currentTarget && props.onClose()}>
       <section className={`sheet ${props.className ?? ""}`} role="dialog" aria-modal="true" aria-label={props.title}>
         <header>
           <h2 ref={heading} tabIndex={-1} data-text={props.title}>{props.title}</h2>

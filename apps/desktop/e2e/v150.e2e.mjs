@@ -67,6 +67,16 @@ try {
   await phone.tap(`document.querySelector("button[aria-label='Attach']")`);
   check("phone: tapping it again closes the menu", !(await has(phone, "[role=menu]")));
 
+  // The first press asks in the app's own window; "Allow microphone" starts a locked
+  // recording, which is thrown away here.
+  await phone.tap(`document.querySelector("button[aria-label='Record a voice note']")`);
+  check("phone: the app asks for the microphone itself", await eventually(() => has(phone, "[role=dialog][aria-label='Microphone']"), 5));
+  await phone.shot("v-p2-permit.png");
+  await phone.click("Allow microphone");
+  check("phone: allowing starts a recording", await eventually(() => has(phone, "button[aria-label='Delete recording']"), 15));
+  await phone.tap(`document.querySelector("button[aria-label='Delete recording']")`);
+  await eventually(() => has(phone, "button[aria-label='Record a voice note']"), 10);
+
   // A short tap only explains.
   await hold(phone, "button[aria-label='Record a voice note']", 80);
   check("phone: a short tap explains how to record", await phone.until("Hold to record, let go to send", 3));

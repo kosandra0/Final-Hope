@@ -188,6 +188,9 @@ export async function sendVoice(to: string, file: File): Promise<Snapshot> {
 export type Attachment = { kind: "file"; file: File } | { kind: "place" };
 
 /** The paper clip next to the message box: a picture from the gallery, any file, or a place. */
+/** Phones get a menu with the gallery; a computer opens its file window straight away. */
+const PHONE = /Android/.test(navigator.userAgent);
+
 function Attach(props: { onChoose: (choice: Attachment) => void; places: boolean }) {
   const [open, setOpen] = useState(false);
   const gallery = useRef<HTMLInputElement>(null);
@@ -220,12 +223,17 @@ function Attach(props: { onChoose: (choice: Attachment) => void; places: boolean
         type="button"
         className="round attach-button"
         aria-label="Attach"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-haspopup={PHONE ? "menu" : undefined}
+        aria-expanded={PHONE ? open : undefined}
+        onClick={() => (PHONE ? setOpen(!open) : any.current?.click())}
       >
         <Icon name="file" />
       </button>
+      {!PHONE && props.places && (
+        <button type="button" className="round attach-button" aria-label="Share a place" onClick={() => props.onChoose({ kind: "place" })}>
+          <Icon name="place" />
+        </button>
+      )}
       {open && (
         <div className="attach-menu" role="menu" aria-label="Attach">
           <button type="button" role="menuitem" onClick={() => { setOpen(false); gallery.current?.click(); }}>

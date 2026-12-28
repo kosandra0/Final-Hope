@@ -105,10 +105,12 @@ export async function startWindows(exe, data, webview, scratch) {
     await done;
     await sleep(1500);
   };
-  /** The paper clip next to the message box, then one of its choices. */
+  /**
+   * On a computer the paper clip opens the system's file window, which a test can't use, so a
+   * file is put straight into the hidden "File to send" input; a place has its own button.
+   */
   const attachTo = async (choice) => {
-    await app.js(`document.querySelector("button[aria-label='Attach']").click()`);
-    await app.js(`[...document.querySelectorAll("[role=menuitem]")].find(b=>b.textContent===${JSON.stringify(choice)}).click()`);
+    if (choice === "Place") await app.js(`document.querySelector("button[aria-label='Share a place']").click()`);
   };
   return { ...app, enter, shot, stop, attach: attachTo };
 }

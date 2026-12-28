@@ -6,6 +6,7 @@ import { applyTheme, savedTheme } from "./Theme";
 import { framed, TitleBar } from "./TitleBar";
 
 applyTheme(savedTheme());
+if (framed()) document.documentElement.classList.add("framed");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

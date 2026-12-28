@@ -491,3 +491,33 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) { video.removeAttribute("autoplay"); video.pause(); }
   }
 }
+
+// Live download count: every file ever downloaded from the GitHub releases, phones and
+// computers. Checked again each minute; hidden if GitHub can't be reached.
+(() => {
+  const box = document.getElementById("downloads");
+  if (!box) return;
+  const total = document.getElementById("downloads-total");
+  const text = document.getElementById("downloads-text");
+  const count = async () => {
+    try {
+      const reply = await fetch("https://api.github.com/repos/kosandra0/Final-Hope/releases?per_page=100");
+      if (!reply.ok) return;
+      let windows = 0;
+      let android = 0;
+      for (const release of await reply.json()) {
+        for (const asset of release.assets ?? []) {
+          if (asset.name.endsWith(".apk")) android += asset.download_count;
+          else if (asset.name.endsWith(".exe")) windows += asset.download_count;
+        }
+      }
+      total.textContent = (windows + android).toLocaleString();
+      text.textContent = `downloads so far: ${android.toLocaleString()} for Android, ${windows.toLocaleString()} for Windows`;
+      box.hidden = false;
+    } catch {
+      /* offline: leave it hidden */
+    }
+  };
+  count();
+  setInterval(count, 60000);
+})();

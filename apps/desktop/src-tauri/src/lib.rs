@@ -728,6 +728,50 @@ fn data_folder(app: &tauri::App) -> Result<PathBuf, Code> {
         .map_err(|_| "storage_unavailable")
 }
 
+/// The page asks for the microphone only after the app's own dialog said yes, so the
+/// WebView's own bubble, which shows an address, is never shown for it. Other kinds keep
+/// the WebView's default. Also turns off the browser's right-click menu and keys.
+// SAFETY: COM calls on the WebView the closure is handed, on its own thread; the
+// handler only reads the request kind and sets its state.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn answer_permissions(window: &tauri::WebviewWindow) {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2Settings3,
+        },
+        PermissionRequestedEventHandler,
+    };
+    use windows_core::Interface;
+    let _ = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        // No browser right-click menu (Back, Refresh, Print) and no browser keys
+        // (reload, print, find): this is an app, not a web page.
+        if let Ok(settings) = core.Settings() {
+            let _ = settings.SetAreDefaultContextMenusEnabled(false);
+            if let Ok(settings) = settings.cast::<ICoreWebView2Settings3>() {
+                let _ = settings.SetAreBrowserAcceleratorKeysEnabled(false);
+            }
+        }
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+            args.PermissionKind(&mut kind)?;
+            if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_PermissionRequested(&handler, &mut token);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -761,6 +805,10 @@ pub fn run() {
                 node.use_bluetooth(Arc::new(bluetooth_android::Phone));
             }
             app.manage(AppState(node));
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                answer_permissions(&window);
+            }
             let folder = data_folder(app).ok();
             #[cfg(windows)]
             if let Some(folder) = &folder {

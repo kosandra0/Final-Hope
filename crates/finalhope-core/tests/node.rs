@@ -394,6 +394,8 @@ fn names_conflicts_and_verification_are_shown() {
     a.node.set_verified(&b_at_a, true).unwrap();
     let list = a.node.snapshot().unwrap().conversations;
     assert_eq!(list.iter().filter(|c| c.verified).count(), 1);
+    // Verified: no warning for that one; the other bobby still has it.
+    assert!(list.iter().all(|c| c.name_conflict != c.verified));
     let number = &list.iter().find(|c| c.id == b_at_a).unwrap().safety_number;
     let theirs = b.node.snapshot().unwrap().conversations;
     let theirs = theirs.iter().find(|c| c.id == a_at_b).unwrap();

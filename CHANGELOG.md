@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 (2026-12-28)
+
+- New: the first time you record a voice note, FINAL-HOPE asks for the microphone in its own window, in the look's colours. On Windows the browser's permission bubble with a web address no longer appears
+- New: on a computer the paper clip opens the file window straight away; places have their own button next to it. Phones keep the Gallery, File and Place menu
+- New: the Windows window has round corners
+- Fixed: right-clicking in the Windows app no longer shows a browser menu (Back, Refresh, Print), and browser keys such as Ctrl+R and Ctrl+P do nothing
+- Fixed: "Someone else you know uses this name too" goes away once you have verified that contact
 ## 1.5.0 (2026-12-28)
 
 - New: tap a person's name or picture at the top of a chat to see their username, short code, when you first met, their last seen, and how many messages, files and voice notes you have sent each other

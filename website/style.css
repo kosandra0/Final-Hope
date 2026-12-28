@@ -306,3 +306,15 @@ body,.top,.band,.history details{transition:background-color .4s var(--ease),col
 .top .brand{white-space:nowrap}
 .logo-video{display:block;width:min(560px,90vw);height:auto;margin:0 0 1.5rem;border-radius:22px;background:#020b1c;box-shadow:0 0 0 1px rgba(var(--signal-rgb),.25),0 18px 60px -20px rgba(var(--signal-rgb),.55)}
 .top .brand img{border-radius:8px}
+
+.downloads {
+  margin-top: 0.75rem;
+  color: var(--soft);
+}
+.downloads-count {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--signal);
+  text-shadow: 0 0 0.8rem currentColor;
+  vertical-align: -0.1em;
+}

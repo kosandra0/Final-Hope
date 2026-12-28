@@ -527,10 +527,12 @@ impl Core {
                 relationship: contact.relationship.clone(),
                 verified: contact.verified,
                 safety_number: safety_number(&ours, &key),
-                name_conflict: contact.username == profile.username
-                    || contacts.iter().any(|other| {
-                        other.username == contact.username && other.public_key != contact.public_key
-                    }),
+                // A verified contact is known for sure, so the same name is no longer a warning.
+                name_conflict: !contact.verified
+                    && (contact.username == profile.username
+                        || contacts.iter().any(|other| {
+                            other.username == contact.username && other.public_key != contact.public_key
+                        })),
                 unread: self.storage.unread_count(&contact.public_key)?,
                 muted: self.is_muted(&contact.public_key)?,
                 picture: self.their_picture(&contact.public_key)?,

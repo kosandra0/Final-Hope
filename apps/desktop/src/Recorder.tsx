@@ -1,5 +1,10 @@
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { Sheet } from "./Profile";
+
+/** The app asks in its own words before the system is asked; the answer is kept. */
+const ALLOWED = "fh-microphone-allowed";
+const allowed = () => { try { return localStorage.getItem(ALLOWED) === "yes"; } catch { return false; } };
 
 const MAX_SECONDS = 300;
 /** Speech stays clear, and Bluetooth can carry it faster than it was spoken. */
@@ -75,6 +80,7 @@ export function VoiceButton(props: {
   const [seconds, setSeconds] = useState(0);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const [hint, setHint] = useState(false);
+  const [asking, setAsking] = useState(false);
   const take = useRef<Take>(undefined);
   const modeRef = useRef<Mode>("idle");
   const press = useRef({ x: 0, y: 0, at: 0, released: false, pointer: -1 });
@@ -118,6 +124,10 @@ export function VoiceButton(props: {
 
   async function start(locked: boolean) {
     props.onError(undefined);
+    if (!allowed()) {
+      setAsking(true);
+      return;
+    }
     setHint(false);
     setSeconds(0);
     setMode("starting");
@@ -288,6 +298,26 @@ export function VoiceButton(props: {
         >
           <Icon name="voice" />
         </button>
+      )}
+      {asking && (
+        <Sheet title="Microphone" className="permit" keep onClose={() => setAsking(false)}>
+          <div className="permit-emblem" aria-hidden="true"><span /><span /><Icon name="voice" /></div>
+          <p>FINAL-HOPE needs the microphone to record voice notes. Nothing is recorded until you hold the button, and voice notes go only to the person you send them to.</p>
+          <div className="permit-actions">
+            <button type="button" onClick={() => setAsking(false)}>Not now</button>
+            <button
+              type="button"
+              className="main"
+              onClick={() => {
+                try { localStorage.setItem(ALLOWED, "yes"); } catch { /* kept for this session only */ }
+                setAsking(false);
+                void start(true);
+              }}
+            >
+              Allow microphone
+            </button>
+          </div>
+        </Sheet>
       )}
     </div>
   );

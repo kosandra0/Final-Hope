@@ -14,7 +14,11 @@ export function TitleBar() {
   useEffect(() => {
     const window = getCurrentWindow();
     let stop: (() => void) | undefined;
-    const update = () => void window.isMaximized().then(setMaximised, () => undefined);
+    const update = () =>
+      void window.isMaximized().then((now) => {
+        setMaximised(now);
+        document.documentElement.toggleAttribute("data-maximised", now);
+      }, () => undefined);
     update();
     void window.onResized(update).then((unlisten) => (stop = unlisten), () => undefined);
     return () => stop?.();

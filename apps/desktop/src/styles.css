@@ -3434,3 +3434,74 @@ button.round {
     min-height: 3rem;
   }
 }
+
+/* Windows: the window itself has 20px round corners (transparent, frameless window). A maximised
+   window fills the screen, so it is square again. Fixed layers inside are clipped with it. */
+html.framed,
+html.framed body {
+  background: transparent;
+}
+html.framed .window {
+  background: var(--fh-bg);
+  border: 1px solid var(--fh-border);
+  border-radius: 20px;
+  overflow: hidden;
+  contain: paint;
+  clip-path: inset(0 round 20px);
+  box-sizing: border-box;
+}
+html.framed[data-maximised] .window {
+  border: 0;
+  border-radius: 0;
+  clip-path: none;
+}
+
+/* The app's own microphone question (Recorder.tsx). */
+.permit-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 6rem;
+  height: 6rem;
+  margin: 0.5rem auto 1rem;
+  color: var(--fh-green);
+}
+.permit-emblem svg {
+  width: 2.4rem;
+  height: 2.4rem;
+  filter: drop-shadow(0 0 0.6rem var(--fh-glow));
+}
+.permit-emblem span {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--fh-green);
+  border-radius: 50%;
+  opacity: 0.6;
+  animation: permit-spin 9s linear infinite;
+}
+.permit-emblem span + span {
+  inset: 0.8rem;
+  border-style: solid;
+  opacity: 0.35;
+  animation: permit-pulse 1.8s var(--fh-ease) infinite;
+}
+.permit p {
+  max-width: 34ch;
+  margin: 0 auto 1.25rem;
+  text-align: center;
+}
+.permit-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+@keyframes permit-spin {
+  to { transform: rotate(1turn); }
+}
+@keyframes permit-pulse {
+  50% { transform: scale(1.12); opacity: 0.1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .permit-emblem span { animation: none; }
+}

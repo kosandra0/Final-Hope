@@ -441,8 +441,8 @@ test("a place is shown before it is sent, and only then sent", async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: "bobby" }));
-  await userEvent.click(screen.getByRole("button", { name: "Attach" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Place" }));
+  // On a computer the place has its own button next to the paper clip.
+  await userEvent.click(screen.getByRole("button", { name: "Share a place" }));
   const field = screen.getByLabelText("Latitude and longitude");
   await userEvent.type(field, "near the bridge");
   await userEvent.click(screen.getByRole("button", { name: "Review place" }));
@@ -492,10 +492,13 @@ test("a file is offered in parts, and only after asking", async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: "bobby" }));
-  // The paper clip offers the gallery and files; a chosen file is shown before it is sent.
+  // On a computer the paper clip opens the file window straight away (no phone menu);
+  // a chosen file is shown before it is sent.
+  const picker = screen.getByLabelText("File to send") as HTMLInputElement;
+  const opened = vi.spyOn(picker, "click").mockImplementation(() => undefined);
   await userEvent.click(await screen.findByRole("button", { name: "Attach" }));
-  expect(screen.getByRole("menuitem", { name: "Gallery" })).toBeTruthy();
-  expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
+  expect(opened).toHaveBeenCalled();
+  expect(screen.queryByRole("menuitem")).toBeNull();
   await userEvent.upload(screen.getByLabelText("File to send"), new File(["a".repeat(1_048_576), "end"], "notes.txt"));
   expect(screen.getByText("Choose another")).toBeTruthy();
   expect(screen.getByText("notes.txt · 1.0 MB")).toBeTruthy();
@@ -705,6 +708,16 @@ test("a voice note is held to record, locked by sliding up, and sent as a file",
   expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   await userEvent.clear(screen.getByLabelText("Message"));
   expect(ask).not.toHaveBeenCalled();
+
+  // The first time, the app asks in its own dialog before the system is asked.
+  localStorage.removeItem("fh-microphone-allowed");
+  fireEvent.keyDown(mic(), { key: "Enter" });
+  const question = await screen.findByRole("dialog", { name: "Microphone" });
+  expect(question.textContent).toContain("needs the microphone");
+  await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("dialog", { name: "Microphone" })).toBeNull();
+  expect(ask).not.toHaveBeenCalled();
+  localStorage.setItem("fh-microphone-allowed", "yes");
 
   // A short tap explains instead of recording.
   fireEvent.pointerDown(mic(), { pointerId: 1, clientX: 300, clientY: 500 });
