@@ -25,8 +25,7 @@ try {
   for (const [app, name] of [[phone, "pc_user"], [pc, "phone_user"]]) { await app.until(`Add ${name}`); await app.click(`Add ${name}`); await sleep(1500); }
   const path = join(files, "speed.bin");
   writeFileSync(path, randomBytes(bytes));
-  await pc.click("Send a file");
-  const { result } = await pc.send("Runtime.evaluate", { expression: `document.querySelector("#file")` });
+  const { result } = await pc.send("Runtime.evaluate", { expression: `document.querySelector("input[aria-label='File to send']")` });
   await pc.send("DOM.setFileInputFiles", { files: [path], objectId: result.objectId });
   await pc.until("Send speed.bin"); await pc.click("Send file");
   await phone.until("Wants to send you this file", 60); await phone.press("Accept file");

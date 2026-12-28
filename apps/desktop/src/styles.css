@@ -2766,3 +2766,671 @@ button:hover:enabled:not(.main) {
   box-shadow: 0 0 10px -1px var(--tone);
   outline: none;
 }
+
+/* ── 1.5.0: composer like other messengers (Messages.tsx, Recorder.tsx) ── */
+.chat form.composer {
+  display: grid;
+  gap: 0.45rem;
+}
+.compose-row {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+.compose-row textarea {
+  flex: 1;
+  min-width: 0;
+}
+.composer[data-recording] textarea {
+  visibility: hidden;
+}
+button.round {
+  flex: none;
+  width: 2.9rem;
+  min-width: 2.9rem;
+  height: 2.9rem;
+  min-height: 2.9rem;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (pointer: coarse) {
+  button.round {
+    width: 3.1rem;
+    min-width: 3.1rem;
+    height: 3.1rem;
+  }
+}
+.composer button.send {
+  animation: morph-in 220ms var(--fh-ease);
+}
+.voice {
+  display: contents;
+}
+.voice .mic {
+  position: relative;
+  z-index: 2;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: morph-in 220ms var(--fh-ease);
+}
+.voice[data-mode="holding"] .mic,
+.voice[data-mode="starting"] .mic {
+  transform: translate(var(--drag-x), var(--drag-y)) scale(1.45);
+  box-shadow:
+    0 0 0 0.45rem color-mix(in srgb, var(--fh-green) 22%, transparent),
+    0 0 1.6rem var(--fh-green);
+  transition: transform 60ms linear;
+  animation: mic-pulse 1.1s ease-in-out infinite;
+}
+@keyframes morph-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-70deg);
+    filter: blur(3px);
+  }
+}
+@keyframes mic-pulse {
+  50% {
+    box-shadow:
+      0 0 0 0.9rem color-mix(in srgb, var(--fh-green) 8%, transparent),
+      0 0 2.2rem var(--fh-green);
+  }
+}
+.rec-bar {
+  position: absolute;
+  inset: 0 3.6rem 0 0;
+  z-index: 1;
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0 1rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--fh-red) 55%, var(--fh-border));
+  border-radius: 1.45rem;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 3px, rgb(255 255 255 / 0.025) 3px 4px),
+    linear-gradient(90deg, color-mix(in srgb, var(--fh-red) 18%, var(--fh-bg)), var(--fh-bg) 60%);
+  animation: rec-open 260ms var(--fh-ease);
+}
+.voice[data-mode="holding"] .rec-bar {
+  opacity: calc(1 - var(--cancel) * 0.6);
+}
+@keyframes rec-open {
+  0% {
+    clip-path: inset(0 0 0 100%);
+  }
+  60% {
+    clip-path: inset(0 0 0 0);
+    filter: hue-rotate(40deg);
+  }
+}
+.rec-dot {
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--fh-red);
+  box-shadow: 0 0 0.6rem var(--fh-red);
+  animation: blink 1s steps(2) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+.rec-time {
+  flex: none;
+  font-size: 0.95rem;
+  color: var(--fh-text);
+}
+.rec-slide {
+  display: inline-flex;
+  flex: 1;
+  gap: 0.2rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: var(--fh-text-muted);
+  white-space: nowrap;
+  transform: translateX(calc(var(--drag-x) * 0.5));
+  animation: nudge 1.4s ease-in-out infinite;
+}
+@keyframes nudge {
+  50% {
+    translate: -6px 0;
+  }
+}
+.rec-bar .rec-delete {
+  width: 2.3rem;
+  min-width: 2.3rem;
+  height: 2.3rem;
+  min-height: 2.3rem;
+  margin-left: auto;
+  color: var(--fh-red);
+  background: none;
+  border-color: color-mix(in srgb, var(--fh-red) 50%, transparent);
+}
+.rec-wave {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  height: 1.4rem;
+}
+.rec-wave i {
+  width: 3px;
+  height: 100%;
+  background: var(--fh-green);
+  border-radius: 2px;
+  animation: wave 0.9s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.13s);
+}
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.2);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@media (max-width: 30rem) {
+  .rec-wave {
+    display: none;
+  }
+}
+.rec-lock {
+  position: absolute;
+  right: 0.55rem;
+  bottom: calc(100% + 0.6rem);
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0.55rem 0.45rem;
+  color: var(--fh-green);
+  border: 1px solid color-mix(in srgb, var(--fh-green) 50%, var(--fh-border));
+  border-radius: 1.2rem;
+  background: var(--fh-surface);
+  box-shadow: 0 0 calc(0.4rem + var(--lock) * 1.2rem) var(--fh-green);
+  transform: translateY(calc(var(--lock) * -0.8rem));
+  animation: arrive 200ms var(--fh-ease);
+}
+.rec-shackle {
+  transform-origin: 16px 11px;
+  transform: rotate(calc(var(--lock) * -25deg));
+}
+.rec-up {
+  font-size: 0.6rem;
+  animation: rise 1s ease-in-out infinite;
+}
+@keyframes rise {
+  50% {
+    translate: 0 -4px;
+    opacity: 0.4;
+  }
+}
+.rec-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.5rem);
+  z-index: 3;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  border: 1px solid var(--fh-green);
+  border-radius: 8px;
+  background: var(--fh-surface-raised);
+  animation: arrive 180ms var(--fh-ease);
+}
+.attach {
+  position: relative;
+  flex: none;
+}
+.attach-button {
+  color: var(--fh-text-muted);
+  background: none;
+  transition: transform 200ms var(--fh-ease), color 150ms;
+}
+.attach[data-open] .attach-button {
+  color: var(--fh-green);
+  transform: rotate(45deg);
+}
+.attach-menu {
+  position: absolute;
+  bottom: calc(100% + 0.6rem);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 0.25rem;
+  min-width: 11rem;
+  padding: 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--fh-green) 50%, var(--fh-border));
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 3px, rgb(255 255 255 / 0.02) 3px 4px),
+    var(--fh-surface);
+  box-shadow: 0 18px 50px -18px var(--fh-green);
+  transform-origin: bottom left;
+  animation: menu-in 240ms var(--fh-ease);
+}
+@keyframes menu-in {
+  0% {
+    opacity: 0;
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(8px) skewX(-6deg);
+  }
+  50% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(-3px);
+  }
+}
+.attach-menu button {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: none;
+  animation: arrive 260ms var(--fh-ease) backwards;
+}
+.attach-menu button:nth-child(2) {
+  animation-delay: 40ms;
+}
+.attach-menu button:nth-child(3) {
+  animation-delay: 80ms;
+}
+.attach-menu button:hover,
+.attach-menu button:focus-visible {
+  color: var(--fh-green);
+  background: color-mix(in srgb, var(--fh-green) 10%, transparent);
+}
+
+/* ── 1.5.0: who someone is (Profile.tsx) ── */
+.chat header .who,
+.chat header .who-name {
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+.chat header .who-name {
+  border-radius: 4px;
+  text-align: left;
+}
+.chat header .who-name:hover {
+  text-decoration: underline dotted var(--fh-green);
+  text-underline-offset: 4px;
+}
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgb(0 0 0 / 0.25) 2px 3px),
+    rgb(0 0 0 / 0.62);
+  animation: fade 180ms;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.sheet {
+  position: relative;
+  width: min(30rem, 100%);
+  max-height: min(86vh, 44rem);
+  overflow: auto;
+  padding: 1.1rem 1.2rem 1.3rem;
+  border: 1px solid color-mix(in srgb, var(--fh-green) 50%, var(--fh-border));
+  border-radius: var(--fh-radius, 14px);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--fh-green) 8%, transparent), transparent 7rem),
+    var(--fh-surface);
+  box-shadow: 0 24px 80px -24px color-mix(in srgb, var(--fh-green) 55%, transparent);
+  overscroll-behavior: contain;
+  animation: sheet-in 360ms var(--fh-ease);
+}
+@keyframes sheet-in {
+  0% {
+    opacity: 0;
+    clip-path: inset(48% 0 48% 0);
+    transform: scale(0.96);
+  }
+  35% {
+    opacity: 1;
+    clip-path: inset(30% 0 30% 0);
+    transform: translateX(-4px);
+    filter: hue-rotate(60deg);
+  }
+  55% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(3px);
+  }
+}
+.sheet > header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.sheet h2 {
+  position: relative;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sheet h2:focus {
+  outline: none;
+}
+.sheet h2::before,
+.sheet h2::after {
+  position: absolute;
+  inset: 0;
+  content: attr(data-text);
+  pointer-events: none;
+  opacity: 0;
+}
+.sheet h2::before {
+  color: var(--fh-aqua);
+  animation: slice 420ms steps(4) 120ms;
+}
+.sheet h2::after {
+  color: var(--fh-red);
+  animation: slice 420ms steps(4) 200ms reverse;
+}
+.profile-head {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin: 1rem 0 0.4rem;
+}
+.profile-head > div {
+  min-width: 0;
+}
+.profile-head p {
+  margin: 0.15rem 0;
+}
+.profile-code {
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  color: var(--fh-green);
+}
+.profile-online {
+  color: var(--fh-green);
+}
+.profile-online::before {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.4rem;
+  content: "";
+  border-radius: 50%;
+  background: var(--fh-green);
+  box-shadow: 0 0 0.5rem var(--fh-green);
+  animation: blink 1.6s steps(2) infinite;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.9rem 0 0.6rem;
+}
+.stat {
+  position: relative;
+  padding: 0.6rem 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--fh-border);
+  border-radius: 10px;
+  background: var(--fh-surface-raised);
+  animation: arrive 320ms var(--fh-ease) backwards;
+}
+.stat:nth-child(2) { animation-delay: 40ms; }
+.stat:nth-child(3) { animation-delay: 80ms; }
+.stat:nth-child(4) { animation-delay: 120ms; }
+.stat:nth-child(5) { animation-delay: 160ms; }
+.stat:nth-child(6) { animation-delay: 200ms; }
+.stat::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--fh-green) 18%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: sweep 900ms var(--fh-ease) 250ms;
+}
+@keyframes sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+.stat dt {
+  font-size: 0.8rem;
+  color: var(--fh-text-muted);
+}
+.stat dd {
+  margin: 0.1rem 0 0;
+  font-family: var(--fh-mono);
+  font-size: 1.35rem;
+  color: var(--fh-green);
+}
+.members {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 22rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.members button {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+.members .wide {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.members .mono {
+  font-size: 0.7rem;
+}
+@media (max-width: 30rem) {
+  .members .mono {
+    display: none;
+  }
+}
+
+/* ── 1.5.0: the lock screen in the app's look (Lock.tsx) ── */
+.lock {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+.lock::after {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgb(0 0 0 / 0.22) 2px 3px),
+    radial-gradient(ellipse at center, transparent 35%, rgb(0 0 0 / 0.7));
+}
+.lock-frame {
+  position: relative;
+  display: grid;
+  gap: 0.85rem;
+  justify-items: center;
+  width: min(22rem, 100%);
+  padding: 1.3rem 1.2rem;
+  border: 1px solid color-mix(in srgb, var(--fh-green) 40%, transparent);
+  background: color-mix(in srgb, var(--fh-bg) 72%, transparent);
+  backdrop-filter: blur(6px);
+  clip-path: polygon(0 1rem, 1rem 0, 100% 0, 100% calc(100% - 1rem), calc(100% - 1rem) 100%, 0 100%);
+  box-shadow: inset 0 0 2rem color-mix(in srgb, var(--fh-green) 10%, transparent);
+  animation: frame-boot 700ms var(--fh-ease);
+}
+@keyframes frame-boot {
+  0% {
+    opacity: 0;
+    clip-path: polygon(0 48%, 0 48%, 100% 48%, 100% 52%, 100% 52%, 0 52%);
+  }
+  40% {
+    opacity: 1;
+    clip-path: polygon(0 48%, 1rem 48%, 100% 48%, 100% 52%, 100% 52%, 0 52%);
+  }
+}
+.lock-line {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+  font-size: 0.65rem;
+  letter-spacing: 0.14em;
+  color: color-mix(in srgb, var(--fh-green) 75%, var(--fh-text-muted));
+}
+.lock-line span:last-child {
+  animation: blink 1.2s steps(2) infinite;
+}
+.lock[data-state="denied"] .lock-line span:last-child {
+  color: var(--fh-red);
+}
+.lock-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 6.5rem;
+  height: 6.5rem;
+}
+.lock-emblem .logo {
+  filter: drop-shadow(0 0 0.8rem var(--fh-green));
+}
+.lock-ring {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed color-mix(in srgb, var(--fh-green) 70%, transparent);
+  border-radius: 50%;
+  animation: spin 12s linear infinite;
+}
+.lock-ring.two {
+  inset: 0.6rem;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--fh-aqua) 55%, transparent) transparent;
+  animation-duration: 5s;
+  animation-direction: reverse;
+}
+.lock[data-state="checking"] .lock-ring {
+  animation-duration: 0.8s;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.lock h1 {
+  position: relative;
+  letter-spacing: 0.04em;
+}
+.lock h1::before,
+.lock h1::after {
+  position: absolute;
+  inset: 0;
+  content: attr(data-text);
+  pointer-events: none;
+  opacity: 0;
+}
+.lock h1::before {
+  color: var(--fh-aqua);
+  animation: slice 3.2s steps(1) infinite;
+}
+.lock h1::after {
+  color: var(--fh-red);
+  animation: slice 3.2s steps(1) 1.6s infinite reverse;
+}
+.lock .pin-dots span {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-color: color-mix(in srgb, var(--fh-green) 60%, var(--fh-control-border));
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.lock .pin-dots span.on {
+  box-shadow: 0 0 0.7rem var(--fh-green);
+  transform: rotate(45deg) scale(1.2);
+}
+.lock .keypad {
+  gap: 0.7rem;
+  grid-template-columns: repeat(3, 4.6rem);
+}
+.lock .keypad button {
+  position: relative;
+  width: 4.6rem;
+  height: 3.6rem;
+  font-family: var(--fh-mono);
+  font-size: 1.35rem;
+  color: var(--fh-text);
+  border: 1px solid color-mix(in srgb, var(--fh-green) 45%, var(--fh-border));
+  border-radius: 0;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--fh-green) 10%, transparent), transparent),
+    color-mix(in srgb, var(--fh-surface) 85%, transparent);
+  clip-path: polygon(0.6rem 0, 100% 0, 100% calc(100% - 0.6rem), calc(100% - 0.6rem) 100%, 0 100%, 0 0.6rem);
+  transition: background-color 120ms, box-shadow 120ms, transform 80ms;
+}
+.lock .keypad button:active:enabled {
+  color: var(--fh-bg);
+  background: var(--fh-green);
+  transform: scale(0.94);
+  animation: tear 200ms steps(2);
+}
+.lock .keypad button:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+.lock[data-state="denied"] .lock-frame {
+  border-color: var(--fh-red);
+  animation: denied 420ms steps(3);
+}
+@keyframes denied {
+  0%,
+  100% {
+    filter: none;
+  }
+  33% {
+    filter: hue-rotate(140deg) saturate(2);
+    transform: translateX(-5px) skewX(4deg);
+  }
+  66% {
+    transform: translateX(4px) skewX(-3deg);
+  }
+}
+@media (max-height: 40rem) {
+  .lock-emblem {
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+  .lock .keypad button {
+    height: 3rem;
+  }
+}
+@media (pointer: coarse) {
+  .chat header .who-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: 3rem;
+  }
+  .chat header .who {
+    min-height: 3rem;
+  }
+}

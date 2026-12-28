@@ -68,12 +68,28 @@ export type AlertNote = {
   state: string;
 };
 
+/** What is known about a contact on this device. */
+export type ContactInfo = {
+  first_met_ms: number;
+  /** When this device was last connected to them; null if never, or hidden. */
+  last_seen_ms: number | null;
+  last_seen_hidden: boolean;
+  sent: number;
+  received: number;
+  files_sent: number;
+  files_received: number;
+  voice_sent: number;
+  voice_received: number;
+};
+
 export type GroupMember = {
   id: string;
   username: string;
   joined: boolean;
   owner: boolean;
   ourselves: boolean;
+  short_code: string;
+  picture: number;
   contact: boolean;
 };
 
@@ -117,6 +133,10 @@ export type Snapshot = {
   shows_typing: boolean;
   /** Contacts are told when their messages were seen here. */
   shows_seen: boolean;
+  /** Contacts may see when this device was last connected to them. */
+  shows_last_seen: boolean;
+  /** Voice notes and pictures up to 5 MB from contacts arrive without a tap. */
+  auto_download: boolean;
   /** What notifications show: only that a message came, also who sent it, or also what it says. */
   notification_detail: NoteDetail;
   /** Others may find this person by username over the internet. Off unless chosen. */
@@ -191,6 +211,9 @@ export const api = {
   installUpdate: (file: UpdateFile) => invoke<void>("install_update", { file }),
   setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
   addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
+  setShowsLastSeen: (shown: boolean) => invoke<Snapshot>("set_shows_last_seen", { shown }),
+  setAutoDownload: (enabled: boolean) => invoke<Snapshot>("set_auto_download", { enabled }),
+  contactInfo: (id: string) => invoke<ContactInfo>("contact_info", { id }),
   setPicture: (picture: number) => invoke<Snapshot>("set_picture", { picture }),
   setFindableByName: (enabled: boolean) => invoke<Snapshot>("set_findable_by_name", { enabled }),
   /** The code someone made findable under this username. Can take up to 15 seconds. */

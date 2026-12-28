@@ -32,7 +32,7 @@ try {
   else check("location was granted for Bluetooth scanning", granted());
 
   // The PC types one in.
-  await pc.click("Share a place");
+  await pc.attach("Place");
   check("the PC has no button to find itself", (await pc.js(pc.button("Use my position") + " === undefined")) === true);
   await pc.fill("#coordinates", "-12.5, 77.25");
   await pc.click("Review place");
@@ -43,7 +43,7 @@ try {
   check("the phone shows it", await phone.until("-12.50000, 77.25000"));
   check("and that it was typed", await phone.until("Typed in"));
   check("the PC sees the delivery", await pc.until("Delivered"));
-  await phone.press("Share a place");
+  await phone.attach("Place");
   phone.shot("p2-phone.png");
   check("no sideways scrolling", await phone.js("document.documentElement.scrollWidth<=innerWidth"));
   check("touch targets are at least 48px high", await phone.js(`[...document.querySelectorAll("button,summary,input")].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().height>=48)`));

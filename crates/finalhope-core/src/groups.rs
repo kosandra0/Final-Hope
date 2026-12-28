@@ -48,6 +48,9 @@ pub struct GroupMember {
     pub ourselves: bool,
     /// Messages only go to members who are contacts.
     pub contact: bool,
+    pub short_code: String,
+    /// Their animated picture, if they are a contact who chose one.
+    pub picture: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -587,6 +590,12 @@ impl Core {
                             owner: row.owner == key,
                             ourselves: member.key == ours,
                             contact: known.is_some_and(|c| c.relationship == ADDED),
+                            short_code: member.key.short_code(),
+                            picture: if member.key == ours {
+                                self.picture().unwrap_or(0)
+                            } else {
+                                self.their_picture(key).unwrap_or(0)
+                            },
                         }
                     })
                     .collect(),

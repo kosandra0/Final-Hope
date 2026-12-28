@@ -40,8 +40,15 @@ export async function offer(to: string, file: File, onProgress: (done: number) =
   await api.dropFile(token);
 }
 
-export function SendFile(props: { to: string; id: string; onSent: () => Promise<void>; close: () => void }) {
-  const [file, setFile] = useState<File>();
+export function SendFile(props: {
+  to: string;
+  id: string;
+  /** Already chosen from the paper clip's menu. */
+  initial?: File;
+  onSent: () => Promise<void>;
+  close: () => void;
+}) {
+  const [file, setFile] = useState<File | undefined>(props.initial);
   const [done, setDone] = useState<number>();
   const [error, setError] = useState<string>();
   const open = useRef(true);

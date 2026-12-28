@@ -55,11 +55,10 @@ try {
   check("contacts", await eventually(async () => (await contact(pc))?.relationship === "added" && (await contact(phone))?.relationship === "added"));
   const [toPhone, toPc] = [(await contact(pc)).id, (await contact(phone)).id];
 
-  // A picture is shown only after a tap.
+  // A picture arrives by itself, but is shown only after a tap.
   check("a picture is offered", (await sendPicture(pc, toPhone, "green.png")) === "SENT");
   await openChat(phone, "pc_user");
-  check("the phone is asked", await phone.until("Wants to send you this file"));
-  await phone.press("Accept file");
+  // Small pictures from contacts arrive without a tap (1.5.0); showing one still takes a tap.
   check("the picture arrives", await eventually(async () => (await lastFile(phone))?.file.state === "received", 120), `${(await lastFile(phone))?.file.state}`);
   check("it is not opened by itself", (await phone.js(`document.querySelector("img.picture") === null`)) === true);
   await phone.press("Show picture");
@@ -67,25 +66,9 @@ try {
   phone.shot("n1-picture.png");
 
   // A voice note, recorded on the phone.
-  await phone.press("Voice note");
-  await phone.press("Start recording");
-  for (let i = 0; i < 12; i++) {
-    const ui = sh("uiautomator dump /data/local/tmp/fh-ui.xml >/dev/null 2>&1; cat /data/local/tmp/fh-ui.xml; rm -f /data/local/tmp/fh-ui.xml");
-    const at = /record audio/i.test(ui) && ui.match(/text="(?:Allow|While using the app|Allow only while using the app)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i);
-    if (at) {
-      phone.shot("n2-microphone.png");
-      const [x1, y1, x2, y2] = at.slice(1).map(Number);
-      sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`);
-      break;
-    }
-    if ((await phone.text()).includes("Recording 0:")) break;
-    await sleep(400);
-  }
-  check("the phone records", await phone.until("Recording 0:0", 15), (await phone.text()).match(/microphone[^.]*\./)?.[0] ?? "");
-  await sleep(2500);
-  await phone.press("Stop recording");
-  check("it can be heard before sending", await phone.until("Listen before you send it"));
-  await phone.press("Send voice note");
+  // Held like in other messengers (1.5.0): recording while the finger is down, sent when it is lifted.
+  sh(`pm grant ${TEST_APP} android.permission.RECORD_AUDIO`);
+  await phone.hold(`document.querySelector("button[aria-label='Record a voice note']")`, 2500);
   check("the voice note is offered", await eventually(async () => /Voice note .*\.webm/.test((await lastFile(pc))?.text ?? ""), 60));
   await openChat(pc, "phone_user");
   await pc.until("Accept file");

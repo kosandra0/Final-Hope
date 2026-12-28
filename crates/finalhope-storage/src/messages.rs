@@ -321,6 +321,17 @@ impl Storage {
             .pop())
     }
 
+    /// Messages written to (`outgoing`) or by a contact in your own conversation; files are counted apart.
+    pub fn direct_count(&self, contact: &[u8], outgoing: bool) -> Result<u32> {
+        self.count(
+            "SELECT count(*) FROM messages
+             WHERE contact = ?1 AND outgoing = ?2 AND group_id IS NULL AND hidden = 0
+             AND NOT EXISTS (SELECT 1 FROM files f WHERE f.contact = messages.contact
+                 AND f.outgoing = messages.outgoing AND f.message_id = messages.message_id)",
+            params![contact, outgoing],
+        )
+    }
+
     pub fn message_count(&self, contact: &[u8]) -> Result<u32> {
         self.count(
             "SELECT count(*) FROM messages WHERE contact = ?1",

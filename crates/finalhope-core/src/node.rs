@@ -199,6 +199,9 @@ pub struct Snapshot {
     /// Let contacts see when we are writing to them.
     pub shows_typing: bool,
     pub shows_seen: bool,
+    /// Contacts may see when this device was last connected to them.
+    pub shows_last_seen: bool,
+    pub auto_download: bool,
     /// One of `NOTE_DETAILS`.
     pub notification_detail: &'static str,
     /// Others may find this person by username over the internet.
@@ -320,6 +323,8 @@ impl Node {
             relay: state.core.relay_wanted()?,
             shows_typing: state.core.shows_typing()?,
             shows_seen: state.core.shows_seen()?,
+            shows_last_seen: state.core.shows_last_seen()?,
+            auto_download: state.core.auto_download()?,
             notification_detail: state.core.notification_detail()?,
             findable_by_name: state.core.findable_by_name()?,
             picture: state.core.picture()?,
@@ -838,6 +843,22 @@ impl Node {
         Ok(())
     }
 
+    pub fn set_shows_last_seen(&self, shown: bool) -> Result<(), CoreError> {
+        self.state().core.set_shows_last_seen(shown)?;
+        self.changed();
+        Ok(())
+    }
+
+    pub fn set_auto_download(&self, on: bool) -> Result<(), CoreError> {
+        self.state().core.set_auto_download(on)?;
+        self.changed();
+        Ok(())
+    }
+
+    pub fn contact_info(&self, id: &str) -> Result<crate::ContactInfo, CoreError> {
+        self.state().core.contact_info(&parse_key(id)?)
+    }
+
     /// Deletes the messages with a contact, or in a group, on this device only.
     pub fn delete_messages(&self, id: &str) -> Result<(), CoreError> {
         let state = self.state();
@@ -1230,6 +1251,7 @@ impl Node {
             bundle,
             carries,
             picture,
+            hides_seen,
         }) = channel
             .receiver
             .receive()
@@ -1256,7 +1278,7 @@ impl Node {
             step("dropped: a better link exists, or this route is off");
             return None;
         }
-        let peer = match state.core.meet(channel.peer, &username, bundle, carries, picture) {
+        let peer = match state.core.meet(channel.peer, &username, bundle, carries, picture, hides_seen) {
             Ok(peer) => peer,
             Err(error) => {
                 step(&format!(
@@ -1281,6 +1303,7 @@ impl Node {
             getting: RefCell::default(),
             typing: Cell::default(),
         };
+        let _ = state.core.saw(peer.key.as_bytes());
         // Otherwise the newest link wins: the older one may already be dead.
         if let Some(old) = state.links.insert(peer.key, link) {
             (old.close)();
@@ -1324,6 +1347,8 @@ impl Node {
                     state.pump(&key)?;
                 }
                 state.drop_ended(link)?;
+                // A file that starts by itself (1.5.0) is asked for at once, not at the next ping.
+                state.ask_for_file(link)?;
                 return Ok(Handled {
                     arrival: received.arrival,
                     ..Handled::default()
@@ -1435,6 +1460,7 @@ impl State {
     }
 
     fn link_ended(&self, link: &Link) -> Result<(), CoreError> {
+        self.core.saw(link.peer.key.as_bytes())?;
         self.core.offers_lost(&link.offered.borrow())?;
         self.core.link_lost(Some(&link.peer.key))
     }

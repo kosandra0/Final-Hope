@@ -130,10 +130,10 @@ try {
   await sleep(600);
   check("and stops after", (await phone.js(`document.documentElement.dataset.scrolling === undefined`)) === true);
 
-  // The new file chooser.
-  await phone.press("Send a file");
-  check("the file chooser is the app's own", await phone.until("Choose a file", 10));
-  phone.shot("s7-file-pick.png");
+  // The paper clip (1.5.0) replaced the old file chooser button.
+  await phone.tap(`document.querySelector("button[aria-label='Attach']")`);
+  check("the paper clip offers the gallery and files", await phone.until("Gallery", 10) && (await phone.text()).includes("File"));
+  phone.shot("s7-attach.png");
 } finally {
   await pc?.stop();
   await phone?.stop();

@@ -1,16 +1,17 @@
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
 import { ALERTS } from "./Emergency";
-import { FileCard, SendFile } from "./Files";
+import { FileCard, offer, SendFile } from "./Files";
 import { GROUP_STATUS, GroupChat, NewGroup } from "./Groups";
 import { Icon } from "./Icon";
 import { PlaceNote, SharePlace } from "./Location";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
-import { VoiceNote } from "./Voice";
+import { VoiceButton } from "./Recorder";
 import { useFresh } from "./Effects";
 import { useHistory } from "./history";
 import { ROUTES } from "./routes";
+import { ContactSheet } from "./Profile";
 import { Results } from "./Search";
 import { api, type Conversation, errorMessage, type Message, type Quote as QuoteOf, type Snapshot } from "./api";
 
@@ -174,6 +175,78 @@ export function DayLine({ at, before }: { at: number; before: number | undefined
 }
 
 /** Where a message is written. The text stays if it could not be sent. */
+/** Offers a recording; errors come back as words to show. */
+export async function sendVoice(to: string, file: File): Promise<Snapshot> {
+  try {
+    await offer(to, file, () => undefined, () => true);
+  } catch (code) {
+    throw errorMessage(code);
+  }
+  return api.load();
+}
+
+export type Attachment = { kind: "file"; file: File } | { kind: "place" };
+
+/** The paper clip next to the message box: a picture from the gallery, any file, or a place. */
+function Attach(props: { onChoose: (choice: Attachment) => void; places: boolean }) {
+  const [open, setOpen] = useState(false);
+  const gallery = useRef<HTMLInputElement>(null);
+  const any = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    const away = (event: Event) => !(event.target as Element).closest?.(".attach") && setOpen(false);
+    addEventListener("keydown", onKey);
+    addEventListener("pointerdown", away);
+    return () => {
+      removeEventListener("keydown", onKey);
+      removeEventListener("pointerdown", away);
+    };
+  }, [open]);
+  const chosen = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) props.onChoose({ kind: "file", file });
+  };
+  return (
+    <div className="attach" data-open={open || undefined}>
+      <button
+        ref={button}
+        type="button"
+        className="round attach-button"
+        aria-label="Attach"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="file" />
+      </button>
+      {open && (
+        <div className="attach-menu" role="menu" aria-label="Attach">
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); gallery.current?.click(); }}>
+            <Icon name="picture" /><span>Gallery</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); any.current?.click(); }}>
+            <Icon name="document" /><span>File</span>
+          </button>
+          {props.places && (
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); props.onChoose({ kind: "place" }); }}>
+              <Icon name="place" /><span>Place</span>
+            </button>
+          )}
+        </div>
+      )}
+      <input ref={gallery} type="file" accept="image/*,video/*" hidden aria-label="Picture or video to send" onChange={(event) => chosen(event.currentTarget)} />
+      <input ref={any} type="file" hidden aria-label="File to send" onChange={(event) => chosen(event.currentTarget)} />
+    </div>
+  );
+}
+
 export function MessageForm(props: {
   send: (text: string) => Promise<void>;
   onSent: (snapshot: Snapshot) => void;
@@ -182,8 +255,15 @@ export function MessageForm(props: {
   onTyping?: (now: boolean) => void;
   /** The message being answered. */
   replying?: { to: string; text: string; cancel: () => void };
+  /** The paper clip: a picture or file chosen, or a place to share. */
+  onAttach?: (choice: Attachment) => void;
+  /** Offer "Place" in the paper clip's menu. */
+  places?: boolean;
+  /** Sends a recorded voice note. Without it there is no microphone. */
+  voice?: (file: File) => Promise<void>;
 }) {
   const [text, setText] = useState("");
+  const [recording, setRecording] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const replyingTo = props.replying?.to;
   // Starting an answer puts the cursor where it is written.
@@ -218,7 +298,7 @@ export function MessageForm(props: {
   }
 
   return (
-    <form className="composer" onSubmit={onSubmit}>
+    <form className="composer" data-recording={recording || undefined} onSubmit={onSubmit}>
       {props.replying && (
         <div className="replying">
           <span className="wide">
@@ -228,6 +308,8 @@ export function MessageForm(props: {
           <button type="button" aria-label="Don't reply" onClick={props.replying.cancel}><Icon name="close" /></button>
         </div>
       )}
+      <div className="compose-row">
+      {props.onAttach && !recording && <Attach onChoose={props.onAttach} places={props.places ?? true} />}
       <textarea
         ref={box}
         aria-label="Message"
@@ -246,7 +328,14 @@ export function MessageForm(props: {
           }
         }}
       />
-      <button type="submit" className="main"><Icon name="send" /><span>Send</span></button>
+      {props.voice && text.trim() === "" ? (
+        <VoiceButton send={props.voice} onError={props.onError} onActive={setRecording} />
+      ) : (
+        <button type="submit" className="main round send" aria-label="Send">
+          <Icon name="send" />
+        </button>
+      )}
+      </div>
     </form>
   );
 }
@@ -298,8 +387,10 @@ function Chat(props: {
 }) {
   const { person, snapshot } = props;
   const [error, setError] = useState<string>();
-  const [sharing, setSharing] = useState<"place" | "file" | "voice">();
+  const [sharing, setSharing] = useState<"place" | "file">();
+  const [picked, setPicked] = useState<File>();
   const [answering, setAnswering] = useState<Message>();
+  const [profile, setProfile] = useState(false);
   const log = useRef<HTMLOListElement>(null);
   const { messages, earlier, loaded } = useHistory({
     load: (limit) => api.messages(person.id, limit),
@@ -320,9 +411,21 @@ function Chat(props: {
     <section className="chat" aria-label={`Conversation with ${person.username}`}>
       <header>
         <button className="back" onClick={props.close}><Icon name="back" /><span>Back</span></button>
-        <Avatar id={person.id} name={person.username} picture={person.picture} live />
+        <button
+          type="button"
+          className="who"
+          aria-label={`About ${person.username}`}
+          aria-haspopup="dialog"
+          onClick={() => setProfile(true)}
+        >
+          <Avatar id={person.id} name={person.username} picture={person.picture} live />
+        </button>
         <div>
-          <h2>{person.username}</h2>
+          <h2>
+            <button type="button" className="who-name" aria-haspopup="dialog" onClick={() => setProfile(true)}>
+              {person.username}
+            </button>
+          </h2>
           <p className="muted">
             <span role="status">{link?.typing && `${person.username} is typing…`}</span>
             {link?.typing ? " " : link ? `Connected over ${ROUTES[link.route]} · ` : "Not connected · "}
@@ -330,6 +433,16 @@ function Chat(props: {
           </p>
         </div>
       </header>
+      {profile && (
+        <ContactSheet
+          id={person.id}
+          username={person.username}
+          shortCode={person.short_code}
+          picture={person.picture}
+          online={link && ROUTES[link.route]}
+          onClose={() => setProfile(false)}
+        />
+      )}
       {person.name_conflict && (
         <p className="warning">
           Someone else you know uses this name too. This is <span className="mono">{person.short_code}</span>.
@@ -413,13 +526,7 @@ function Chat(props: {
           <SendFile
             to={person.username}
             id={person.id}
-            onSent={() => api.load().then(props.onChange)}
-            close={() => setSharing(undefined)}
-          />
-        ) : sharing === "voice" ? (
-          <VoiceNote
-            to={person.username}
-            id={person.id}
+            initial={picked}
             onSent={() => api.load().then(props.onChange)}
             close={() => setSharing(undefined)}
           />
@@ -446,12 +553,12 @@ function Chat(props: {
               }
               onError={setError}
               onTyping={(now) => void api.typing(person.id, now).catch(() => undefined)}
+              onAttach={(choice) => {
+                setPicked(choice.kind === "file" ? choice.file : undefined);
+                setSharing(choice.kind);
+              }}
+              voice={(file) => sendVoice(person.id, file).then(props.onChange)}
             />
-            <div className="actions extras">
-              <button onClick={() => setSharing("file")}><Icon name="file" /><span>Send a file</span></button>
-              <button onClick={() => setSharing("voice")}><Icon name="voice" /><span>Voice note</span></button>
-              <button onClick={() => setSharing("place")}><Icon name="place" /><span>Share a place</span></button>
-            </div>
           </>
         )
       ) : (

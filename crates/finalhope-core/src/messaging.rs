@@ -375,6 +375,7 @@ impl Core {
             bundle,
             carries: self.relay_wanted()?,
             picture: self.picture()?,
+            hides_seen: !self.shows_last_seen()?,
         })
     }
 
@@ -386,6 +387,7 @@ impl Core {
         bundle: Vec<u8>,
         carries: bool,
         picture: u32,
+        hides_seen: bool,
     ) -> Result<Peer, CoreError> {
         Bundle::decode(&bundle, &key)?;
         let username = Username::parse(username)?.as_str().to_owned();
@@ -398,6 +400,7 @@ impl Core {
         }
         self.storage.acks_direct(key.as_bytes())?;
         self.set_their_picture(key.as_bytes(), picture)?;
+        self.set_their_privacy(key.as_bytes(), hides_seen)?;
         if self.stop_expecting(&key)? {
             self.add_contact(&Peer {
                 key,
@@ -1727,15 +1730,46 @@ mod tests {
         assert_eq!(bobby.picture().unwrap(), 0);
         assert!(matches!(bobby.set_picture(crate::PICTURES + 1), Err(CoreError::PictureUnknown)));
         bobby.set_picture(4).unwrap();
-        let Packet::Hello { username, bundle, carries, picture } = bobby.hello().unwrap() else { unreachable!() };
+        let Packet::Hello { username, bundle, carries, picture, hides_seen } = bobby.hello().unwrap() else { unreachable!() };
         assert_eq!(picture, 4);
-        let peer = alice.meet(bobby.our_key().unwrap(), &username, bundle.clone(), carries, picture).unwrap();
+        let peer = alice.meet(bobby.our_key().unwrap(), &username, bundle.clone(), carries, picture, hides_seen).unwrap();
         alice.add_contact(&peer).unwrap();
         let shown = |core: &Core| core.conversations().unwrap().into_iter().find(|c| c.username == "bobby").unwrap().picture;
         assert_eq!(shown(&alice), 4);
         // A number from a newer version that this one does not have is shown as none.
-        alice.meet(bobby.our_key().unwrap(), &username, bundle, carries, 99).unwrap();
+        alice.meet(bobby.our_key().unwrap(), &username, bundle, carries, 99, false).unwrap();
         assert_eq!(shown(&alice), 0);
+    }
+
+    #[test]
+    fn contact_info_counts_messages_and_last_seen_follows_both_privacy_choices() {
+        let (_a, alice, _) = device("alice");
+        let (_b, bobby, bobby_peer) = device("bobby");
+        alice.add_contact(&bobby_peer).unwrap();
+        alice.queue_text(&bobby_peer.key, "one", None).unwrap();
+        alice.queue_text(&bobby_peer.key, "two", None).unwrap();
+        let info = alice.contact_info(&bobby_peer.key).unwrap();
+        assert_eq!((info.sent, info.received, info.files_sent, info.voice_sent), (2, 0, 0, 0));
+        assert!(info.first_met_ms > 0);
+        assert_eq!(info.last_seen_ms, None);
+        assert!(!info.last_seen_hidden);
+        alice.saw(bobby_peer.key.as_bytes()).unwrap();
+        assert!(alice.contact_info(&bobby_peer.key).unwrap().last_seen_ms.is_some());
+
+        // Bobby hides his: his hello says so, and Alice no longer sees it.
+        bobby.set_shows_last_seen(false).unwrap();
+        let Packet::Hello { username, bundle, carries, picture, hides_seen } = bobby.hello().unwrap() else { unreachable!() };
+        assert!(hides_seen);
+        alice.meet(bobby_peer.key, &username, bundle.clone(), carries, picture, hides_seen).unwrap();
+        let info = alice.contact_info(&bobby_peer.key).unwrap();
+        assert!(info.last_seen_hidden);
+        assert_eq!(info.last_seen_ms, None);
+
+        // He shows it again, but now Alice hides hers, so she doesn't see his either.
+        alice.meet(bobby_peer.key, &username, bundle, carries, picture, false).unwrap();
+        assert!(!alice.contact_info(&bobby_peer.key).unwrap().last_seen_hidden);
+        alice.set_shows_last_seen(false).unwrap();
+        assert!(alice.contact_info(&bobby_peer.key).unwrap().last_seen_hidden);
     }
 
     #[test]

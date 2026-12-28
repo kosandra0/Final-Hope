@@ -467,6 +467,22 @@ fn set_picture(state: State<'_, AppState>, picture: u32) -> Result<Snapshot, Cod
 }
 
 #[tauri::command(async)]
+fn set_shows_last_seen(state: State<'_, AppState>, shown: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_shows_last_seen(shown))
+}
+
+#[tauri::command(async)]
+fn set_auto_download(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
+    state.change(|node| node.set_auto_download(enabled))
+}
+
+/// Counts and times shown when a person's name is tapped.
+#[tauri::command(async)]
+fn contact_info(state: State<'_, AppState>, id: String) -> Result<finalhope_core::ContactInfo, Code> {
+    state.with(|node| node.contact_info(&id))
+}
+
+#[tauri::command(async)]
 fn set_findable_by_name(state: State<'_, AppState>, enabled: bool) -> Result<Snapshot, Code> {
     state.change(|node| node.set_findable_by_name(enabled))
 }
@@ -787,6 +803,9 @@ pub fn run() {
             add_by_code,
             set_findable_by_name,
             set_picture,
+            set_shows_last_seen,
+            set_auto_download,
+            contact_info,
             find_by_name,
             stop_expecting,
             connect_to,

@@ -1381,6 +1381,13 @@ fn received_pictures_are_shown_and_single_messages_deleted() {
     picture.extend(content(1000));
     for (name, bytes) in [("cat.png", &picture), ("notes.txt", &content(500))] {
         offer(&a, &b_at_a, name, bytes);
+        if name == "cat.png" {
+            // Small pictures from contacts arrive without a tap (1.5.0).
+            wait("the picture", || {
+                b.texts(&a_at_b).last().is_some_and(|t| t == name) && file_state(&b, &a_at_b) == "received"
+            });
+            continue;
+        }
         wait("the offer", || {
             file_state(&b, &a_at_b) == "offered" && b.texts(&a_at_b).last().unwrap() == name
         });

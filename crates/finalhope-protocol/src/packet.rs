@@ -18,6 +18,8 @@ pub enum Packet {
         /// The animated picture the person chose, by number; 0 is none. Versions
         /// before 1.4.0 do not send it and read it as 0.
         picture: u32,
+        /// They keep their last-seen time private (1.5.0). Then they don't see others' either.
+        hides_seen: bool,
     },
     Envelope(Vec<u8>),
     /// The envelope was stored or handled by the device at the other end.
@@ -67,6 +69,8 @@ struct WireHello {
     carries: bool,
     #[prost(uint32, tag = "4")]
     picture: u32,
+    #[prost(bool, tag = "5")]
+    hides_seen: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -148,11 +152,13 @@ impl Packet {
                 bundle,
                 carries,
                 picture,
+                hides_seen,
             } => WireKind::Hello(WireHello {
                 username,
                 bundle,
                 carries,
                 picture,
+                hides_seen,
             }),
             Self::Envelope(bytes) => WireKind::Envelope(bytes),
             Self::Accepted(id) => WireKind::Accepted(id.to_vec()),
@@ -195,6 +201,7 @@ impl Packet {
                 bundle: hello.bundle,
                 carries: hello.carries,
                 picture: hello.picture,
+                hides_seen: hello.hides_seen,
             },
             WireKind::Envelope(bytes) => Self::Envelope(bytes),
             WireKind::Accepted(id) => Self::Accepted(id.try_into().ok()?),
@@ -713,8 +720,9 @@ mod tests {
         }
         let old = OldHello { username: "pibu".into(), bundle: vec![1], carries: false };
         let bytes = WirePacket { kind: Some(WireKind::Hello(WireHello::decode(old.encode_to_vec().as_slice()).unwrap())) }.encode_to_vec();
-        let Some(Packet::Hello { picture, .. }) = Packet::decode(&bytes) else { panic!() };
+        let Some(Packet::Hello { picture, hides_seen, .. }) = Packet::decode(&bytes) else { panic!() };
         assert_eq!(picture, 0);
+        assert!(!hides_seen);
     }
 
     #[test]
@@ -725,6 +733,7 @@ mod tests {
                 bundle: vec![1, 2],
                 carries: true,
                 picture: 7,
+                hides_seen: true,
             },
             Packet::Envelope(vec![3; 100]),
             Packet::Accepted([4; 16]),

@@ -28,6 +28,8 @@ const snapshot = (session: Session, reduced_motion = false, more: Partial<Snapsh
   reduced_motion,
   background: false,
   relay: false,
+  shows_last_seen: true,
+  auto_download: true,
   shows_typing: true,
   shows_seen: true,
   notification_detail: "none",
@@ -365,9 +367,9 @@ const street: Group = {
   owned: true,
   owner: "",
   members: [
-    { id: "me", username: "pibu", joined: true, owner: true, ourselves: true, contact: false },
-    { id: "b0b", username: "bobby", joined: true, owner: false, ourselves: false, contact: true },
-    { id: "ca1", username: "carol", joined: true, owner: false, ourselves: false, contact: false },
+    { id: "me", username: "pibu", joined: true, owner: true, ourselves: true, contact: false, short_code: "AAAA-1111-2222-3333", picture: 0 },
+    { id: "b0b", username: "bobby", joined: true, owner: false, ourselves: false, contact: true, short_code: "BBBB-1111-2222-3333", picture: 0 },
+    { id: "ca1", username: "carol", joined: true, owner: false, ourselves: false, contact: false, short_code: "CCCC-1111-2222-3333", picture: 0 },
   ],
   unread: 0,
   muted: false,
@@ -439,7 +441,8 @@ test("a place is shown before it is sent, and only then sent", async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: "bobby" }));
-  await userEvent.click(screen.getByRole("button", { name: "Share a place" }));
+  await userEvent.click(screen.getByRole("button", { name: "Attach" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Place" }));
   const field = screen.getByLabelText("Latitude and longitude");
   await userEvent.type(field, "near the bridge");
   await userEvent.click(screen.getByRole("button", { name: "Review place" }));
@@ -489,11 +492,11 @@ test("a file is offered in parts, and only after asking", async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: "bobby" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Send a file" }));
-  // The app's own chooser, not the browser's "Choose file / No file chosen".
-  expect(screen.getByText("Choose a file")).toBeTruthy();
-  expect(screen.getByText("Nothing chosen yet")).toBeTruthy();
-  await userEvent.upload(screen.getByLabelText("File to send to bobby"), new File(["a".repeat(1_048_576), "end"], "notes.txt"));
+  // The paper clip offers the gallery and files; a chosen file is shown before it is sent.
+  await userEvent.click(await screen.findByRole("button", { name: "Attach" }));
+  expect(screen.getByRole("menuitem", { name: "Gallery" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
+  await userEvent.upload(screen.getByLabelText("File to send"), new File(["a".repeat(1_048_576), "end"], "notes.txt"));
   expect(screen.getByText("Choose another")).toBeTruthy();
   expect(screen.getByText("notes.txt · 1.0 MB")).toBeTruthy();
   expect(screen.getByText(/Send notes.txt \(1.0 MB\) to bobby\?/)).toBeTruthy();
@@ -594,7 +597,7 @@ test("a search finds names and messages, and opens the message", async () => {
   expect(search).toHaveBeenLastCalledWith({ words: "KEY" });
   await userEvent.clear(box);
   await userEvent.type(box, "bob");
-  expect(await screen.findByRole("button", { name: "bobby" })).toBeTruthy();
+  expect((await screen.findAllByRole("button", { name: "bobby" })).length).toBeGreaterThan(0);
 });
 
 test("a contact can be muted, and the list shows it", async () => {
@@ -667,7 +670,7 @@ test("old messages are deleted only after a clear question", async () => {
   expect((screen.getByLabelText("Keep messages on this device") as HTMLSelectElement).value).toBe("30");
 });
 
-test("a voice note is recorded only on request, heard first, and sent as a file", async () => {
+test("a voice note is held to record, locked by sliding up, and sent as a file", async () => {
   URL.createObjectURL = vi.fn(() => "blob:made");
   URL.revokeObjectURL = vi.fn();
   const track = { stop: vi.fn() };
@@ -695,19 +698,37 @@ test("a voice note is recorded only on request, heard first, and sent as a file"
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
   await userEvent.click(screen.getByRole("button", { name: /bobby/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Voice note" }));
+  // Typing turns the microphone into Send, and back.
+  const mic = () => screen.getByRole("button", { name: "Record a voice note" });
+  await userEvent.type(screen.getByLabelText("Message"), "hi");
+  expect(screen.queryByRole("button", { name: "Record a voice note" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  await userEvent.clear(screen.getByLabelText("Message"));
   expect(ask).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
-  expect(await screen.findByText("Recording 0:00")).toBeTruthy();
-  // Leaving the app ends the recording.
+
+  // A short tap explains instead of recording.
+  fireEvent.pointerDown(mic(), { pointerId: 1, clientX: 300, clientY: 500 });
+  fireEvent.pointerUp(mic(), { pointerId: 1, clientX: 300, clientY: 500 });
+  expect(await screen.findByText("Hold to record, let go to send")).toBeTruthy();
+  expect(begin).not.toHaveBeenCalled();
+
+  // Held and slid up: locked, so it keeps recording after the finger is lifted.
+  fireEvent.pointerDown(mic(), { pointerId: 2, clientX: 300, clientY: 500 });
+  expect(await screen.findByText("0:00")).toBeTruthy();
+  fireEvent.pointerMove(screen.getByRole("button", { name: /Let go to send/ }), { pointerId: 2, clientX: 300, clientY: 400 });
+  expect(await screen.findByRole("button", { name: "Delete recording" })).toBeTruthy();
+  // Leaving the app throws the recording away.
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
   hidden.mockRestore();
-  expect(track.stop).toHaveBeenCalled();
-  expect(await screen.findByLabelText("Your recording")).toBeTruthy();
+  await vi.waitFor(() => expect(track.stop).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Record a voice note" });
   expect(begin).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Send voice note" }));
-  await screen.findByLabelText("Message");
+
+  // Locked again, then sent with the send button.
+  fireEvent.keyDown(mic(), { key: "Enter" });
+  await userEvent.click(await screen.findByRole("button", { name: "Send voice note" }));
+  await vi.waitFor(() => expect(begin).toHaveBeenCalled());
   expect(begin.mock.calls[0]![0]).toMatchObject({ id: "b0b", name: expect.stringMatching(/^Voice note [-0-9 .]+\.webm$/), size: 5 });
   vi.unstubAllGlobals();
 });
@@ -736,7 +757,7 @@ test("a file in a group shows who has it, and can be taken back", async () => {
   expect(answer).toHaveBeenLastCalledWith({ id: "9r0", message: "f1", outgoing: true, answer: "stop" });
   await userEvent.click(screen.getByRole("button", { name: "Accept file" }));
   expect(answer).toHaveBeenLastCalledWith({ id: "b0b", message: "f2", outgoing: false, answer: "accept" });
-  expect(screen.getByRole("button", { name: "Voice note" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Record a voice note" })).toBeTruthy();
 });
 
 test("a short guide is offered, never forced, and stays available", async () => {
@@ -1264,4 +1285,61 @@ test("the menu collapses to its icons, keeps every name for screen readers, and 
   expect(expand.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(expand);
   expect(document.querySelector("nav[data-collapsed]")).toBeNull();
+});
+
+test("tapping a name shows who they are, the counts and their last seen", async () => {
+  const info = vi.fn((_: Record<string, unknown>) => ({
+    first_met_ms: Date.now(), last_seen_ms: null, last_seen_hidden: true,
+    sent: 12, received: 9, files_sent: 2, files_received: 1, voice_sent: 3, voice_received: 4,
+  }));
+  backend({ load: () => snapshot(ready, false, { conversations: [bobby] }), messages: () => [], contact_info: info });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  const opener = screen.getByRole("button", { name: "About bobby" });
+  await userEvent.click(opener);
+  const sheet = await screen.findByRole("dialog", { name: "bobby" });
+  expect(info).toHaveBeenCalledWith({ id: "b0b" });
+  expect(await within(sheet).findByText("Last seen: Hidden")).toBeTruthy();
+  expect(within(sheet).getByText("Messages sent").nextSibling!.textContent).toBe("12");
+  expect(within(sheet).getByText("Voice notes received").nextSibling!.textContent).toBe("4");
+  expect(within(sheet).getByText(/First met Today/)).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
+
+test("a group's name opens its members, and a member who is a contact can be opened", async () => {
+  const info = vi.fn((_: Record<string, unknown>) => ({
+    first_met_ms: 1, last_seen_ms: Date.now(), last_seen_hidden: false,
+    sent: 1, received: 1, files_sent: 0, files_received: 0, voice_sent: 0, voice_received: 0,
+  }));
+  backend({ load: () => snapshot(ready, false, { groups: [street] }), group_messages: () => [], contact_info: info });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await userEvent.click(screen.getByRole("button", { name: /Street/ }));
+  await userEvent.click(screen.getByRole("button", { name: "About Street" }));
+  const sheet = await screen.findByRole("dialog", { name: "Street" });
+  const members = within(sheet).getByRole("list", { name: "Members" });
+  expect(within(members).getAllByRole("button")).toHaveLength(3);
+  expect(within(members).getByText("pibu (you)")).toBeTruthy();
+  // carol is not a contact: only her name and code.
+  await userEvent.click(within(members).getByRole("button", { name: /carol/ }));
+  expect(await screen.findByText(/not one of your contacts/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await userEvent.click(within(await screen.findByRole("list", { name: "Members" })).getByRole("button", { name: /bobby/ }));
+  expect(await screen.findByText(/Last seen: Today at/)).toBeTruthy();
+  expect(info).toHaveBeenCalledWith({ id: "b0b" });
+});
+
+test("last seen and automatic downloads can be turned off in Settings", async () => {
+  const last = vi.fn((_: Record<string, unknown>) => snapshot(ready, false, { shows_last_seen: false }));
+  const auto = vi.fn((_: Record<string, unknown>) => snapshot(ready, false, { auto_download: false }));
+  backend({ load: () => snapshot(ready), set_shows_last_seen: last, set_auto_download: auto });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Let contacts see when I was last connected" }));
+  expect(last).toHaveBeenCalledWith({ shown: false });
+  await userEvent.click(screen.getByRole("checkbox", { name: "Get voice notes and pictures from contacts without asking" }));
+  expect(auto).toHaveBeenCalledWith({ enabled: false });
 });

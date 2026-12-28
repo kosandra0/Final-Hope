@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Icon } from "./Icon";
+import { Backdrop } from "./Astra";
+import { Field } from "./Field";
 import logo from "./logo.png";
 import { api, errorMessage, type Snapshot } from "./api";
 
@@ -66,19 +68,31 @@ export function LockScreen(props: { snapshot: Snapshot; onUnlocked: (snapshot: S
     return () => removeEventListener("keydown", onKey);
   });
 
+  const state = busy ? "checking" : wait > 0 ? "waiting" : wrong > 0 && error ? "denied" : "locked";
   return (
-    <main className="lock" aria-labelledby="lock-title">
-      <img className="logo" src={logo} alt="" width={72} height={72} />
-      <h1 id="lock-title">Enter your PIN</h1>
-      <p className="pin-dots" role="img" aria-label={`${pin.length} of ${digits} digits entered`}>
-        {Array.from({ length: digits }, (_, n) => (
-          <span key={n} className={n < pin.length ? "on" : undefined} />
-        ))}
-      </p>
-      <p className="error" role="alert">
-        {wait > 0 ? `Too many wrong PINs. Try again in ${wait} s.` : error}
-      </p>
-      <div key={wrong} className={["keypad", wrong > 0 && "wrong"].filter(Boolean).join(" ")}>
+    <main className="lock" aria-labelledby="lock-title" data-state={state}>
+      <Backdrop still={props.snapshot.reduced_motion} />
+      <Field still={props.snapshot.reduced_motion} own={false} />
+      <div className="lock-frame">
+        <p className="lock-line mono" aria-hidden="true">
+          <span>FH//VAULT</span>
+          <span>{state === "checking" ? "DECRYPTING" : state === "denied" ? "ACCESS DENIED" : state === "waiting" ? "COOLDOWN" : "SEALED"}</span>
+        </p>
+        <div className="lock-emblem" aria-hidden="true">
+          <img className="logo" src={logo} alt="" width={72} height={72} />
+          <span className="lock-ring" />
+          <span className="lock-ring two" />
+        </div>
+        <h1 id="lock-title" data-text="Enter your PIN">Enter your PIN</h1>
+        <p className="pin-dots" role="img" aria-label={`${pin.length} of ${digits} digits entered`}>
+          {Array.from({ length: digits }, (_, n) => (
+            <span key={n} className={n < pin.length ? "on" : undefined} />
+          ))}
+        </p>
+        <p className="error" role="alert">
+          {wait > 0 ? `Too many wrong PINs. Try again in ${wait} s.` : error}
+        </p>
+        <div key={wrong} className={["keypad", wrong > 0 && "wrong"].filter(Boolean).join(" ")}>
         {KEYS.map((key) => (
           <button key={key} disabled={busy || wait > 0} onClick={() => press(key)}>{key}</button>
         ))}
@@ -87,6 +101,11 @@ export function LockScreen(props: { snapshot: Snapshot; onUnlocked: (snapshot: S
         <button aria-label="Delete a digit" disabled={busy || pin === ""} onClick={() => press("delete")}>
           <Icon name="back" />
         </button>
+        </div>
+        <p className="lock-line mono" aria-hidden="true">
+          <span>E2EE · LOCAL</span>
+          <span>{digits}-DIGIT KEY</span>
+        </p>
       </div>
     </main>
   );

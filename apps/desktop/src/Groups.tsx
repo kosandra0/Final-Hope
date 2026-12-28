@@ -1,11 +1,11 @@
 import { type FormEvent, Fragment, useRef, useState } from "react";
+import { GroupSheet } from "./Profile";
 import { Icon } from "./Icon";
 import { Bubble } from "./Bubble";
 import { useFresh } from "./Effects";
 import { useHistory } from "./history";
 import { FileCard, SendFile } from "./Files";
-import { VoiceNote } from "./Voice";
-import { DayLine, DeleteMessages, MessageForm, MuteButton, STATES } from "./Messages";
+import { DayLine, DeleteMessages, MessageForm, MuteButton, sendVoice, STATES } from "./Messages";
 import { api, errorMessage, type Group, type GroupMessage, type Message, type Snapshot } from "./api";
 
 /** What a group's status means for the person using this device. */
@@ -123,7 +123,8 @@ export function GroupChat(props: {
   const { group, snapshot } = props;
   const [error, setError] = useState<string>();
   const [leaving, setLeaving] = useState(false);
-  const [sharing, setSharing] = useState<"file" | "voice">();
+  const [info, setInfo] = useState(false);
+  const [picked, setPicked] = useState<File>();
   const log = useRef<HTMLOListElement>(null);
   const { messages, earlier, loaded } = useHistory({
     load: (limit) => api.groupMessages(group.id, limit),
@@ -155,15 +156,22 @@ export function GroupChat(props: {
     <section className="chat" aria-label={`Group ${group.name}`}>
       <header>
         <button className="back" onClick={props.close}><Icon name="back" /><span>Back</span></button>
-        <span className="avatar many" aria-hidden="true"><Icon name="group" /></span>
+        <button type="button" className="who" aria-label={`About ${group.name}`} aria-haspopup="dialog" onClick={() => setInfo(true)}>
+          <span className="avatar many" aria-hidden="true"><Icon name="group" /></span>
+        </button>
         <div>
-          <h2>{group.name}</h2>
+          <h2>
+            <button type="button" className="who-name" aria-haspopup="dialog" onClick={() => setInfo(true)}>
+              {group.name}
+            </button>
+          </h2>
           <p className="muted">
             <span role="status">{typing.length > 0 && `${typing.join(", ")} ${typing.length > 1 ? "are" : "is"} typing…`}</span>
             {typing.length === 0 && (GROUP_STATUS[group.status] || `${group.members.filter(({ joined }) => joined).length} in the group`)}
           </p>
         </div>
       </header>
+      {info && <GroupSheet group={group} snapshot={snapshot} onClose={() => setInfo(false)} />}
       {group.status === "invited" && (
         <div>
           <p>
@@ -291,12 +299,8 @@ export function GroupChat(props: {
       <p className="error" role="alert">{error}</p>
       {inside && reachable.length === 0 && <p className="muted">Nobody else has joined yet.</p>}
       {inside && reachable.length > 0 && (
-        sharing ? (
-          sharing === "voice" ? (
-            <VoiceNote to="the group" id={group.id} onSent={() => api.load().then(props.onChange)} close={() => setSharing(undefined)} />
-          ) : (
-            <SendFile to="the group" id={group.id} onSent={() => api.load().then(props.onChange)} close={() => setSharing(undefined)} />
-          )
+        picked ? (
+          <SendFile to="the group" id={group.id} initial={picked} onSent={() => api.load().then(props.onChange)} close={() => setPicked(undefined)} />
         ) : (
           <>
             <MessageForm
@@ -304,11 +308,10 @@ export function GroupChat(props: {
               onSent={props.onChange}
               onError={setError}
               onTyping={(now) => void api.typing(group.id, now).catch(() => undefined)}
+              onAttach={(choice) => choice.kind === "file" && setPicked(choice.file)}
+              places={false}
+              voice={(file) => sendVoice(group.id, file).then(props.onChange)}
             />
-            <div className="actions extras">
-              <button onClick={() => setSharing("file")}><Icon name="file" /><span>Send a file</span></button>
-              <button onClick={() => setSharing("voice")}><Icon name="voice" /><span>Voice note</span></button>
-            </div>
           </>
         )
       )}

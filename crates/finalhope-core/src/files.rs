@@ -45,10 +45,13 @@ const MAX_OPEN_OFFERS: u32 = 50;
 /// After this, a file that was never fetched is not kept any longer.
 const KEEP_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// Pieces on their way at once.
-const WINDOW: u64 = 16;
+const WINDOW: u64 = 48;
 const WINDOW_BLUETOOTH: u64 = 2;
 const PATIENCE: Duration = Duration::from_secs(20);
 const MAX_NAME_CHARS: usize = 120;
+/// Voice notes and pictures up to this size start arriving without a tap (1.5.0).
+pub const AUTO_BYTES: u64 = 5 * 1024 * 1024;
+const AUTO_ENDINGS: [&str; 6] = [".webm", ".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
 // States of an outgoing file: `offered`, `received`, `declined`, `cancelled`.
 // Of an incoming one: `offered`, `getting`, `paused`, `no_space`, `received`,
@@ -693,14 +696,23 @@ impl Core {
             name: safe_name(&offer.name),
             ..offer
         };
+        let warned = warning(&offer.name, &[]).unwrap_or_default();
+        let lower = offer.name.to_lowercase();
+        let automatic = shared.is_none()
+            && warned.is_empty()
+            && offer.size <= AUTO_BYTES
+            && AUTO_ENDINGS.iter().any(|ending| lower.ends_with(ending))
+            && self.auto_download()?
+            && PublicKey::from_bytes(contact).is_some_and(|key| self.is_added(&key).unwrap_or(false))
+            && self.check_room(offer.size).is_ok();
         self.storage.add_file(&FileRow {
             contact: contact.to_vec(),
             outgoing: false,
             message_id: id.to_vec(),
             shared: shared.map(|shared| shared.to_vec()),
             size: offer.size,
-            state: OFFERED.into(),
-            warning: warning(&offer.name, &[]).unwrap_or_default().into(),
+            state: if automatic { GETTING } else { OFFERED }.into(),
+            warning: warned.into(),
             created_at_ms: now_ms(),
         })?;
         Ok(Some(offer))

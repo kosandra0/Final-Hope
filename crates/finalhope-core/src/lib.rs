@@ -52,6 +52,14 @@ const RELAY: &str = "relay";
 const KEEP_DAYS: &str = "keep_days";
 const HIDE_TYPING: &str = "hide_typing";
 const HIDE_SEEN: &str = "hide_seen";
+/// Keep the time you were last connected from contacts (1.5.0).
+const HIDE_LAST_SEEN: &str = "hide_last_seen";
+/// Don't fetch voice notes and small pictures without a tap.
+const NO_AUTO_DOWNLOAD: &str = "no_auto_download";
+/// When this device was last linked with a contact, by their key in hex.
+const LAST_SEEN: &str = "last_seen/";
+/// The contact keeps their last-seen time private, as their last hello said.
+const THEY_HIDE: &str = "hides_seen/";
 const NOTE_DETAIL: &str = "note_detail";
 const FINDABLE: &str = "findable_by_name";
 /// The name whose public record holds our code, until that record is emptied.
@@ -587,6 +595,72 @@ impl Core {
         self.turn(HIDE_SEEN, !shown)
     }
 
+    /// Voice notes and pictures up to 5 MB from contacts start arriving by themselves.
+    pub fn auto_download(&self) -> Result<bool, CoreError> {
+        Ok(!self.is_on(NO_AUTO_DOWNLOAD)?)
+    }
+
+    pub fn set_auto_download(&self, on: bool) -> Result<(), CoreError> {
+        self.turn(NO_AUTO_DOWNLOAD, !on)
+    }
+
+    /// Let contacts see when this device was last connected to them.
+    pub fn shows_last_seen(&self) -> Result<bool, CoreError> {
+        Ok(!self.is_on(HIDE_LAST_SEEN)?)
+    }
+
+    /// Contacts learn it when they next connect.
+    pub fn set_shows_last_seen(&self, shown: bool) -> Result<(), CoreError> {
+        self.turn(HIDE_LAST_SEEN, !shown)
+    }
+
+    pub(crate) fn set_their_privacy(&self, key: &[u8], hides_seen: bool) -> Result<(), CoreError> {
+        self.turn(&format!("{THEY_HIDE}{}", hex(key)), hides_seen)
+    }
+
+    /// Called while a link with the contact is up and when it ends.
+    pub(crate) fn saw(&self, key: &[u8]) -> Result<(), CoreError> {
+        Ok(self.storage.set_setting(&format!("{LAST_SEEN}{}", hex(key)), &now_ms().to_string())?)
+    }
+
+    /// What can be said about a contact: counts are of what is on this device.
+    pub fn contact_info(&self, key: &PublicKey) -> Result<ContactInfo, CoreError> {
+        let contact = self.storage.contact(key.as_bytes())?.ok_or(CoreError::UnknownContact)?;
+        let bytes = key.as_bytes();
+        let mut info = ContactInfo {
+            first_met_ms: contact.created_at_ms,
+            sent: self.storage.direct_count(bytes, true)?,
+            received: self.storage.direct_count(bytes, false)?,
+            ..ContactInfo::default()
+        };
+        for row in self.storage.files_with(bytes)? {
+            if row.shared.is_some() {
+                continue;
+            }
+            let voice = self
+                .storage
+                .message(bytes, row.outgoing, &row.message_id)?
+                .and_then(|message| self.file_name(&message).ok())
+                .is_some_and(|name| name.starts_with("Voice note "));
+            let count = match (voice, row.outgoing) {
+                (true, true) => &mut info.voice_sent,
+                (true, false) => &mut info.voice_received,
+                (false, true) => &mut info.files_sent,
+                (false, false) => &mut info.files_received,
+            };
+            *count += 1;
+        }
+        // Like the other apps: who hides theirs doesn't see others'.
+        info.last_seen_hidden = !self.shows_last_seen()? || self.is_on(&format!("{THEY_HIDE}{}", hex(bytes)))?;
+        if !info.last_seen_hidden {
+            info.last_seen_ms = self
+                .storage
+                .setting(&format!("{LAST_SEEN}{}", hex(bytes)))?
+                .and_then(|value| value.parse().ok());
+        }
+        Ok(info)
+    }
+
     /// How many days messages are kept on this device. 0 is for ever.
     pub fn keep_days(&self) -> Result<u32, CoreError> {
         let days = self.storage.setting(KEEP_DAYS)?;
@@ -642,6 +716,21 @@ fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+/// Shown when a person's name is tapped. Files and voice notes are not counted as messages.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ContactInfo {
+    pub first_met_ms: i64,
+    /// When this device was last linked with them; `None` if never, or hidden.
+    pub last_seen_ms: Option<i64>,
+    pub last_seen_hidden: bool,
+    pub sent: u32,
+    pub received: u32,
+    pub files_sent: u32,
+    pub files_received: u32,
+    pub voice_sent: u32,
+    pub voice_received: u32,
 }
 
 fn read_picture(value: Option<String>) -> u32 {

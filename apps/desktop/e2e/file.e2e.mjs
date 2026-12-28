@@ -30,7 +30,7 @@ const make = (name, size) => {
 };
 /** What the person does in the system's file window, which a test can't reach. */
 const choose = async (app, path) => {
-  const { result } = await app.send("Runtime.evaluate", { expression: `document.querySelector("#file")` });
+  const { result } = await app.send("Runtime.evaluate", { expression: `document.querySelector("input[aria-label='File to send']")` });
   await app.send("DOM.setFileInputFiles", { files: [path], objectId: result.objectId });
 };
 
@@ -48,7 +48,6 @@ try {
 
   // From the PC to the phone.
   const first = make(`finalhope-test-${tag}.bin`, wifi ? 40_000_000 : 300_000);
-  await pc.click("Send a file");
   await choose(pc, first.path);
   check("the PC asks before sending", await pc.until(`Send ${first.name}`));
   await pc.shot(`f1-send-${kind}.png`);
@@ -93,8 +92,7 @@ try {
   const second = make("photo.jpg", wifi ? 5_000_000 : 100_000);
   adb("push", second.path, `/data/local/tmp/${first.name}`);
   inApp(`cp /data/local/tmp/${first.name} cache/photo.jpg`);
-  await phone.press("Send a file");
-  await phone.tap(`document.querySelector("#file")`);
+  await phone.attach("File");
   check("the phone's file window opens", await eventually(() => /documentsui|PickActivity|FilePick|fileexplorer|ChooserActivity|ResolverActivity/i.test(sh("dumpsys activity activities | grep -m1 mResumedActivity || true")), 10), sh("dumpsys activity activities | grep -m1 mResumedActivity || true"));
   phone.shot(`f5-window-${kind}.png`);
   await eventually(() => { const here = sh("dumpsys activity activities | grep -m1 mResumedActivity || true").includes(TEST_APP); if (!here) sh("input keyevent 4"); return here; }, 10);
@@ -104,8 +102,10 @@ try {
   phone.shot(`f6-send-${kind}.png`);
   began = Date.now();
   await phone.press("Send file");
-  check("the PC is asked", await pc.until("photo.jpg", 60) && await pc.until("Wants to send you this file"), `${Date.now() - began} ms to prepare`);
-  await pc.click("Accept file");
+  // A picture up to 5 MB from a contact starts arriving by itself (1.5.0); a larger one asks.
+  const auto = second.bytes.length <= 5 * 1024 * 1024;
+  check(auto ? "the PC gets it without asking" : "the PC is asked", await pc.until("photo.jpg", 60) && await pc.until(auto ? (t) => !t.includes("Wants to send you this file") : "Wants to send you this file"), `${Date.now() - began} ms to prepare`);
+  if (!auto) await pc.click("Accept file");
   began = Date.now();
   check("the PC has all of it", await state(pc, "received", 120), `${Math.round(second.bytes.length / (Date.now() - began))} KB/s`);
   check("a wrong ending is noticed", await pc.until("doesn't match the ending"));
@@ -117,7 +117,6 @@ try {
 
   // Declined, and one that is too large for Bluetooth.
   const third = make("page.html", wifi ? 1000 : 3_000_000);
-  await pc.click("Send a file");
   await choose(pc, third.path);
   await pc.until("Send page.html");
   await pc.click("Send file");

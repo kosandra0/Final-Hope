@@ -706,6 +706,42 @@ function Settings(props: { snapshot: Snapshot; profile: Profile; onChange: (snap
         </p>
       </section>
       <AppLockSettings snapshot={props.snapshot} onChange={props.onChange} />
+      <section aria-labelledby="last-seen">
+        <h2 id="last-seen">Last seen</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.shows_last_seen}
+            onChange={(event) => {
+              setError(undefined);
+              api.setShowsLastSeen(event.target.checked).then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Let contacts see when I was last connected
+        </label>
+        <p className="muted">
+          A contact's device notes when it was last connected to yours, and shows it when they tap your name. If you turn this
+          off, contacts see "Hidden", and you won't see their last seen either. They learn it when your devices next connect.
+        </p>
+      </section>
+      <section aria-labelledby="auto-download">
+        <h2 id="auto-download">Downloads</h2>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.snapshot.auto_download}
+            onChange={(event) => {
+              setError(undefined);
+              api.setAutoDownload(event.target.checked).then(props.onChange, (code) => setError(errorMessage(code)));
+            }}
+          />
+          Get voice notes and pictures from contacts without asking
+        </label>
+        <p className="muted">
+          Up to 5 MB each, only from people you added. Other files, and anything that can run a program, still wait for you to
+          accept them.
+        </p>
+      </section>
       <section aria-labelledby="seen">
         <h2 id="seen">Seen</h2>
         <label className="check">

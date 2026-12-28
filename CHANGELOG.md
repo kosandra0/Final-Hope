@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 (2026-12-28)
+
+- New: tap a person's name or picture at the top of a chat to see their username, short code, when you first met, their last seen, and how many messages, files and voice notes you have sent each other
+- New: tap a group's name to see its members and how many there are; tap a member who is your contact to see their info
+- New: Settings > Last seen. If you hide yours, contacts see "Hidden", and you don't see theirs either
+- New: sending works like other messengers. A paper clip next to the message box opens Gallery, File and Place. The microphone turns into Send while you type: hold it to record and let go to send, slide up to lock the recording, slide left to throw it away
+- New: voice notes and pictures up to 5 MB from people you added arrive without tapping Accept (Settings > Downloads can turn this off). Other files still ask first
+- New: the lock screen takes the look's colours and moving background, with a glitching title and an "Access denied" glitch for a wrong PIN
+- Faster files: a download now starts as soon as the offer arrives, and more of a file is on its way at once. Over the internet, a 3.7 MB picture arrived in about 2.5 seconds in our test
 ## 1.4.0 (2026-12-21)
 
 - New: animated profile pictures. Settings > Profile picture: choose one of 10 looping pictures (Root Phantom, Dead Signal, Oni Protocol, Neon Veil, Poltergeist, Cipher Eye, Void Walker, Hex Wolf, Red Shift, Spectre). It plays on your Dashboard and in your contacts' chats with you; they see a change the next time their device connects to yours. Only the picture's number is sent

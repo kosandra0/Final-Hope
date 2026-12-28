@@ -17,6 +17,8 @@ const SHAPES = {
   muted: "M6 16.5V11a6 6 0 0 1 9.6-4.8M18 10.5v6H8.5M10 19.5a2.2 2.2 0 0 0 4 0M4 4l16 16",
   add: "M12 5v14M5 12h14",
   close: "M6 6l12 12M18 6 6 18",
+  picture: "M4 5h16v14H4zM4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 18M14.5 9.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 15.5h6M9 19h4",
 } as const;
 
 export type IconName = keyof typeof SHAPES;

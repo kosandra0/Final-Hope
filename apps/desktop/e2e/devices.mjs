@@ -105,7 +105,12 @@ export async function startWindows(exe, data, webview, scratch) {
     await done;
     await sleep(1500);
   };
-  return { ...app, enter, shot, stop };
+  /** The paper clip next to the message box, then one of its choices. */
+  const attachTo = async (choice) => {
+    await app.js(`document.querySelector("button[aria-label='Attach']").click()`);
+    await app.js(`[...document.querySelectorAll("[role=menuitem]")].find(b=>b.textContent===${JSON.stringify(choice)}).click()`);
+  };
+  return { ...app, enter, shot, stop, attach: attachTo };
 }
 
 const ADB = join(process.env.ANDROID_HOME, "platform-tools", "adb.exe");
@@ -141,6 +146,23 @@ export async function startPhone(scratch) {
     await sleep(700);
   };
   const press = (name) => tap(app.button(name));
+  /** A finger held on an element for `ms`, sliding by each [dx, dy] in `moves` first. */
+  const hold = async (expression, ms, moves = []) => {
+    const [x, y] = await app.js(`(()=>{const r=(${expression}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await app.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const [dx, dy] of moves) {
+      await sleep(120);
+      await app.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy }] });
+    }
+    await sleep(ms);
+    await app.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(500);
+  };
+  /** The paper clip next to the message box, then one of its choices. */
+  const attachTo = async (choice) => {
+    await tap(`document.querySelector("button[aria-label='Attach']")`);
+    await tap(`[...document.querySelectorAll("[role=menuitem]")].find(b=>b.textContent===${JSON.stringify(choice)})`);
+  };
   const pressLabel = (name) => tap(`[...document.querySelectorAll("label")].find(l=>l.textContent.includes(${JSON.stringify(name)}))`);
   const type = async (text, selector = "input:not([type=checkbox])") => {
     await tap(`document.querySelector(${JSON.stringify(selector)})`);
@@ -152,5 +174,5 @@ export async function startPhone(scratch) {
   const enter = () => sh("input keyevent 66");
   const shot = (file) => writeFileSync(join(scratch, file), adb("exec-out", "screencap", "-p"));
   const stop = async () => { app.close(); sh(`am force-stop ${TEST_APP}`); await sleep(1000); };
-  return { ...app, tap, press, pressLabel, type, hideKeyboard, enter, shot, stop };
+  return { ...app, tap, press, hold, attach: attachTo, pressLabel, type, hideKeyboard, enter, shot, stop };
 }
