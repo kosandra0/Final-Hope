@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>FINAL-HOPE: messages with or without the internet</title>
 <meta name="description" content="A free messenger for Windows and Android that sends encrypted messages and files to nearby devices over Bluetooth, local Wi-Fi or the internet, without an account.">
 <meta name="theme-color" content="#04150e">
@@ -31,10 +31,11 @@
     <h1 class="glitch" data-text="Messages, even without the internet">Messages, even without the internet</h1>
     <p>FINAL-HOPE sends encrypted messages and files over Bluetooth and local Wi-Fi when the internet is gone, and over any internet connection when it is there. No account, no phone number.</p>
     <div class="buttons">
-      <a class="button main" href="download/FINAL-HOPE_1.5.0_x64-setup.exe" download>Download for Windows</a>
-      <a class="button" href="download/FINAL-HOPE_1.5.0.apk" download>Download for Android</a>
+      <a class="button main" href="https://github.com/kosandra0/Final-Hope/releases/download/v1.5.1/FINAL-HOPE_1.5.1_x64-setup.exe">Download for Windows</a>
+      <a class="button" href="https://github.com/kosandra0/Final-Hope/releases/download/v1.5.1/FINAL-HOPE_1.5.1.apk">Download for Android</a>
     </div>
-    <p class="small">Version 1.5.0, free. Windows 10 or 11 (64-bit), Android 7 or newer.</p>
+    <p class="small">Version 1.5.1, free. Windows 10 or 11 (64-bit), Android 7 or newer.</p>
+    <p class="downloads" id="downloads" aria-live="polite" hidden><span class="downloads-count mono" id="downloads-total"></span> <span id="downloads-text"></span></p>
   </div>
   <p class="hint" aria-hidden="true">Click anywhere here to send a signal</p>
 </section>
@@ -145,7 +146,7 @@
     <p>Type a command, or press one. It only knows this page and can’t touch your computer.</p>
   </div>
   <div class="terminal">
-    <div id="lines" role="log" tabindex="0" aria-label="Terminal output"><p>FINAL-HOPE 1.5.0. Type help to see the commands.</p></div>
+    <div id="lines" role="log" tabindex="0" aria-label="Terminal output"><p>FINAL-HOPE 1.5.1. Type help to see the commands.</p></div>
     <form id="ask"><label for="command">&gt;</label><input id="command" aria-label="Command" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"><button class="button" type="submit">Run</button></form>
   </div>
   <div class="commands" id="commands"></div>
@@ -162,7 +163,17 @@
   </div>
   <ol class="history" id="history-android" role="tabpanel" aria-labelledby="tab-android">
     <li>
-      <details open><summary><span class="mono">1.5.0</span> <time datetime="2026-12-28">28 December 2026</time></summary>
+      <details open><summary><span class="mono">1.5.1</span> <time datetime="2026-12-28">28 December 2026</time></summary>
+        <ul>
+          <li>The app asks for the microphone in its own window, in the look's colours</li>
+          <li>On a computer the paper clip opens the file window straight away</li>
+          <li>Round window corners on Windows, and no browser menu on right-click</li>
+          <li>The same-name warning goes away once you verify the contact</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.5.0</span> <time datetime="2026-12-28">28 December 2026</time></summary>
         <ul>
           <li>Tap a name to see who someone is, their last seen and what you've sent each other; tap a group's name to see its members</li>
           <li>Hold the microphone to record a voice note, slide up to lock it; a paper clip for the gallery, files and places</li>
@@ -229,7 +240,17 @@
   </ol>
   <ol class="history" id="history-desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden>
     <li>
-      <details open><summary><span class="mono">1.5.0</span> <time datetime="2026-12-28">28 December 2026</time></summary>
+      <details open><summary><span class="mono">1.5.1</span> <time datetime="2026-12-28">28 December 2026</time></summary>
+        <ul>
+          <li>The app asks for the microphone in its own window, in the look's colours</li>
+          <li>On a computer the paper clip opens the file window straight away</li>
+          <li>Round window corners on Windows, and no browser menu on right-click</li>
+          <li>The same-name warning goes away once you verify the contact</li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details><summary><span class="mono">1.5.0</span> <time datetime="2026-12-28">28 December 2026</time></summary>
         <ul>
           <li>Tap a name to see who someone is, their last seen and what you've sent each other; tap a group's name to see its members</li>
           <li>Hold the microphone to record a voice note, slide up to lock it; a paper clip for the gallery, files and places</li>
@@ -296,21 +317,21 @@
 </section>
 
 <section class="band download" id="download">
-  <h2>Download version 1.5.0</h2>
+  <h2>Download version 1.5.1</h2>
   <div class="files">
     <article>
       <h3>Windows</h3>
       <p>Windows 10 or 11, 64-bit. 7.8 MB installer. No administrator rights needed.</p>
-      <a class="button main" href="download/FINAL-HOPE_1.5.0_x64-setup.exe" download>Download for Windows</a>
+      <a class="button main" href="https://github.com/kosandra0/Final-Hope/releases/download/v1.5.1/FINAL-HOPE_1.5.1_x64-setup.exe">Download for Windows</a>
       <p>The installer has no paid publisher certificate, so Windows may say “Windows protected your PC”. Check the fingerprint first. Then choose <b>More info</b> and <b>Run anyway</b>.</p>
-      <div class="hash"><span>SHA-256 fingerprint</span><code id="h1">364f310646b027ca8dd312672b3423330846a4f4806e76b92b88160532143965</code><button type="button" data-copy="h1">Copy fingerprint</button></div>
+      <div class="hash"><span>SHA-256 fingerprint</span><code id="h1">0043c0dd8605c730e7f9ef7c672c91a5c09af480a3c449b0c7004bd485d55252</code><button type="button" data-copy="h1">Copy fingerprint</button></div>
     </article>
     <article>
       <h3>Android</h3>
       <p>Android 7 or newer, 32-bit and 64-bit phones. 34.9 MB.</p>
-      <a class="button main" href="download/FINAL-HOPE_1.5.0.apk" download>Download for Android</a>
+      <a class="button main" href="https://github.com/kosandra0/Final-Hope/releases/download/v1.5.1/FINAL-HOPE_1.5.1.apk">Download for Android</a>
       <p>Open the file and let your browser install apps when Android asks. Google Play Protect may offer to scan it, because it doesn’t come from the Play Store. Let it scan, and keep Play Protect on.</p>
-      <div class="hash"><span>SHA-256 fingerprint</span><code id="h2">17d89b8c8fcf92e0525c98aa28de2ecd266db3bbad60f51e3132d2d1f6fac16f</code><button type="button" data-copy="h2">Copy fingerprint</button></div>
+      <div class="hash"><span>SHA-256 fingerprint</span><code id="h2">281659f5e6a6b514a1486a9642e2a60b9fe8509eb01105be93628d57f9b8b977</code><button type="button" data-copy="h2">Copy fingerprint</button></div>
     </article>
   </div>
   <div class="start">
