@@ -1006,7 +1006,9 @@ test("checking for updates offers a checked install of a newer version", async (
   await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
   expect(await screen.findByText("Version 9.0.0 is ready")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Install" }));
-  expect(installed).toEqual([{ file }]);
+  // Nothing about the file is passed: the app asks GitHub again itself.
+  expect(installed).toHaveLength(1);
+  expect(installed[0] ?? {}).not.toHaveProperty("file");
   expect(await screen.findByText(/The installer is open/)).toBeTruthy();
 });
 

@@ -11,7 +11,7 @@ use finalhope_e2ee::{Account, Bundle, E2eeError, Session as Ratchet};
 use finalhope_identity::{PublicKey, safety_number};
 use finalhope_protocol::{
     Body, CipherSuite, Envelope, Id, Kind,
-    packet::{Alert, Content, Packet, Place, Reason},
+    packet::{Alert, Content, Live, Packet, Place, Reason},
     random_id,
 };
 use finalhope_storage::{CarriedRow, ContactRow, MessageRow, SessionRow};
@@ -257,6 +257,15 @@ pub struct SharedPlace {
     /// Radius in metres, if it was measured.
     pub accuracy_m: Option<u32>,
     pub taken_at_ms: i64,
+    /// A live location: 32 hex characters, the same in every update of one session.
+    #[serde(default)]
+    pub live_session: Option<String>,
+    /// Until when the live location is shared (sender's clock). At or before `taken_at_ms`: ended.
+    #[serde(default)]
+    pub live_until_ms: Option<i64>,
+    /// The first update of a live location. Later ones don't notify or count as unread.
+    #[serde(default)]
+    pub live_first: bool,
 }
 
 impl From<Place> for SharedPlace {
@@ -266,6 +275,9 @@ impl From<Place> for SharedPlace {
             longitude: f64::from(place.longitude_e7) / 1e7,
             accuracy_m: place.accuracy_m,
             taken_at_ms: i64::try_from(place.taken_at_ms).unwrap_or(i64::MAX),
+            live_session: place.live.map(|live| hex(&live.session)),
+            live_until_ms: place.live.map(|live| i64::try_from(live.until_ms).unwrap_or(i64::MAX)),
+            live_first: place.live.is_some_and(|live| live.first),
         }
     }
 }
@@ -281,6 +293,15 @@ impl SharedPlace {
             longitude_e7: (self.longitude * 1e7).round() as i32,
             accuracy_m: self.accuracy_m,
             taken_at_ms: u64::try_from(self.taken_at_ms).ok()?,
+            live: match (&self.live_session, self.live_until_ms) {
+                (None, None) => None,
+                (Some(session), Some(until_ms)) => Some(Live {
+                    session: parse_session(session)?,
+                    until_ms: u64::try_from(until_ms).ok()?,
+                    first: self.live_first,
+                }),
+                _ => return None,
+            },
         };
         place.is_valid().then_some(place)
     }
@@ -299,6 +320,15 @@ pub struct AlertNote {
     pub sent_at_ms: i64,
     pub received_at_ms: i64,
     pub state: String,
+}
+
+/// A live location's session: exactly 32 hex characters.
+fn parse_session(text: &str) -> Option<[u8; 16]> {
+    if text.len() != 32 || !text.is_ascii() {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..16).map(|n| u8::from_str_radix(&text[n * 2..n * 2 + 2], 16).ok()).collect();
+    bytes?.try_into().ok()
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -1409,6 +1439,8 @@ impl Core {
             let mut draft = Draft::default();
             let mut pump = Vec::new();
             let mut group_news = None;
+            // A later update of a live location: kept, but no notification and not unread.
+            let mut quiet_update = false;
             let plain = match self.decrypt(peer, &body.payload)? {
                 Content::Text { text, reply_to }
                     if !text.trim().is_empty() && text.chars().count() <= MAX_TEXT_CHARS =>
@@ -1422,6 +1454,7 @@ impl Core {
                 }
                 Content::Place(place) => {
                     draft.place = true;
+                    quiet_update = place.live.is_some_and(|live| !live.first);
                     Content::Place(place).encode()
                 }
                 // Only contacts can offer files.
@@ -1491,7 +1524,7 @@ impl Core {
             let hidden = draft.is_hidden();
             let news = match draft.alert {
                 _ if draft.group.is_some() => group_news,
-                _ if draft.note => None,
+                _ if draft.note || quiet_update => None,
                 Some(_) if trusted && !quiet => Some(News::Alert),
                 _ => Some(News::Message),
             };
@@ -1516,7 +1549,7 @@ impl Core {
                 state: DeliveryState::Delivered.name().into(),
                 envelope: None,
                 attempts: 0,
-                unread: !hidden,
+                unread: !hidden && !quiet_update,
                 alert: draft.alert.map_or(0, |alert| alert as u32),
                 sent_at_ms: i64::try_from(body.created_at_ms).unwrap_or(i64::MAX),
                 group_id: draft.group.map(|(group, _)| group.to_vec()),

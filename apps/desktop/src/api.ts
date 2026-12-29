@@ -51,7 +51,16 @@ export type FileInfo = {
 export type FileList = { used: number; limit: number; files: { contact: string; chat: string; username: string; message: Message }[] };
 
 /** Where someone says they were at one moment. `accuracy_m` is null if it was typed in. */
-export type Place = { latitude: number; longitude: number; accuracy_m: number | null; taken_at_ms: number };
+export type Place = {
+  latitude: number;
+  longitude: number;
+  accuracy_m: number | null;
+  taken_at_ms: number;
+  /** Set on every update of a live location. */
+  live_session?: string | null;
+  live_until_ms?: number | null;
+  live_first?: boolean;
+};
 
 export type AlertKind = "help" | "medical" | "safe" | "supplies" | "danger";
 
@@ -208,7 +217,8 @@ export const api = {
   setChecksUpdates: (enabled: boolean) => invoke<void>("set_checks_updates", { enabled }),
   checkUpdate: () => invoke<Update>("check_update"),
   shareText: (text: string) => invoke<void>("share_text", { text }),
-  installUpdate: (file: UpdateFile) => invoke<void>("install_update", { file }),
+  /** The app checks with GitHub again itself; the page only asks. */
+  installUpdate: () => invoke<void>("install_update"),
   setInternet: (enabled: boolean) => invoke<Snapshot>("set_internet", { enabled }),
   addByCode: (code: string) => invoke<Snapshot>("add_by_code", { code }),
   setShowsLastSeen: (shown: boolean) => invoke<Snapshot>("set_shows_last_seen", { shown }),

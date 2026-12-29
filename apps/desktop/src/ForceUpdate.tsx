@@ -38,9 +38,10 @@ export function notesFor(update: Update, platform: Platform = PLATFORM) {
 /**
  * When a newer version exists, a window over the whole app that can't be closed: the only way on is
  * Install. It asks GitHub at start, every RECHECK_MS and when the internet comes back; a failed check
- * changes nothing. It goes away once the app is the new version (or newer).
+ * changes nothing. It goes away once the app is the new version (or newer). Emergency alerts always work:
+ * on the Emergency screen it becomes a bar at the top, still with Install and no way to close it.
  */
-export function ForceUpdate({ version }: { version: string }) {
+export function ForceUpdate({ version, emergency = false, openEmergency }: { version: string; emergency?: boolean; openEmergency?: () => void }) {
   const [update, setUpdate] = useState<Update | undefined>(() => stored(version));
   const [state, setState] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,11 +74,11 @@ export function ForceUpdate({ version }: { version: string }) {
 
   // Escape and the back button don't close it.
   useEffect(() => {
-    if (!update) return;
+    if (!update || emergency) return;
     const hold = (event: KeyboardEvent) => event.key === "Escape" && event.preventDefault();
     addEventListener("keydown", hold, true);
     return () => removeEventListener("keydown", hold, true);
-  }, [update]);
+  }, [update, emergency]);
 
   if (!update) return null;
   const notes = notesFor(update);
@@ -87,12 +88,26 @@ export function ForceUpdate({ version }: { version: string }) {
     setBusy(true);
     setState("Downloading and checking it against GitHub's fingerprint…");
     try {
-      await api.installUpdate(update.file);
+      await api.installUpdate();
       setState(PLATFORM === "android" ? "Checked. Android's installer is open: tap Install." : "Checked. The installer is open and FINAL-HOPE will restart as the new version.");
     } catch (code) {
       setState(errorMessage(code));
     }
     setBusy(false);
+  }
+
+  if (emergency) {
+    return (
+      <div className="force-bar" role="region" aria-label="New version">
+        <span>Version {update.version} is here. Install it after your alert.</span>
+        {update.file && (
+          <button className="main" disabled={busy} onClick={() => void install()}>
+            Install {update.version}
+          </button>
+        )}
+        <span role="status" className="muted">{state}</span>
+      </div>
+    );
   }
 
   return (
@@ -120,6 +135,11 @@ export function ForceUpdate({ version }: { version: string }) {
           </button>
         ) : (
           <p className="error">This release has no file for this device yet. Get it from the website: kosandra0.github.io/Final-Hope</p>
+        )}
+        {openEmergency && (
+          <button className="force-emergency" onClick={openEmergency}>
+            Send an emergency alert first
+          </button>
         )}
         <p role="status" className="muted">{state}</p>
       </section>

@@ -2,6 +2,13 @@
 
 Lines marked [Windows] or [Android] are only about that app; the others are about both.
 
+## 1.8.0 (2026-12-29)
+
+- [Android] New: share your live location for 15 minutes, 1 hour or 8 hours. Your position goes to that contact every minute while FINAL-HOPE runs, until the time is up or you press Stop
+- New: a live location shows as one card in the chat with the newest position and the time it is shared until, and it says when it has ended. Only the first one notifies
+- New: on the Emergency screen the new-version window steps aside to a bar at the bottom, so an alert can always be sent first. Install stays on the bar
+- Security: installing an update now asks GitHub again in the app itself and runs only a newer FINAL-HOPE release file whose size and SHA-256 match
+
 ## 1.7.0 (2026-12-29)
 
 - New: see who is online. A dot on a contact's picture while their device is connected to yours, moving in the look's own way (a breathing glow, a wobbling bubble, a glitch flicker, a blinking cursor…). It stands still with reduced motion

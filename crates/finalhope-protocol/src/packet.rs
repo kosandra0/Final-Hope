@@ -322,6 +322,18 @@ pub struct Place {
     /// Radius in metres, or `None` if it was typed in.
     pub accuracy_m: Option<u32>,
     pub taken_at_ms: u64,
+    /// Part of a live location: the same `session` in every update, shown until `until_ms` (sender's
+    /// clock). An update with `until_ms` at or before its `taken_at_ms` ends the session. Versions
+    /// without live locations skip these fields and show each update as a place.
+    pub live: Option<Live>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Live {
+    pub session: Id,
+    pub until_ms: u64,
+    /// The first update of the session: only it notifies and counts as unread.
+    pub first: bool,
 }
 
 impl Place {
@@ -456,6 +468,12 @@ struct WirePlace {
     accuracy_m: u32,
     #[prost(uint64, tag = "4")]
     taken_at_ms: u64,
+    #[prost(bytes = "vec", optional, tag = "5")]
+    live_session: Option<Vec<u8>>,
+    #[prost(uint64, optional, tag = "6")]
+    live_until_ms: Option<u64>,
+    #[prost(bool, optional, tag = "7")]
+    live_first: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -569,6 +587,9 @@ impl Content {
                 longitude_e7: place.longitude_e7,
                 accuracy_m: place.accuracy_m.unwrap_or(0),
                 taken_at_ms: place.taken_at_ms,
+                live_session: place.live.map(|live| live.session.to_vec()),
+                live_until_ms: place.live.map(|live| live.until_ms),
+                live_first: place.live.map(|live| live.first),
             }),
             Self::File(file) => WireContentKind::File(file.into()),
             Self::GroupFile {
@@ -652,6 +673,15 @@ impl Content {
                     longitude_e7: wire.longitude_e7,
                     accuracy_m: (wire.accuracy_m > 0).then_some(wire.accuracy_m),
                     taken_at_ms: wire.taken_at_ms,
+                    // A damaged live part leaves an ordinary place.
+                    live: match (wire.live_session.map(<Id>::try_from), wire.live_until_ms) {
+                        (Some(Ok(session)), Some(until_ms)) => Some(Live {
+                            session,
+                            until_ms,
+                            first: wire.live_first.unwrap_or(false),
+                        }),
+                        _ => None,
+                    },
                 };
                 return place.is_valid().then_some(Self::Place(place));
             }
@@ -768,6 +798,7 @@ mod tests {
             longitude_e7,
             accuracy_m,
             taken_at_ms: 1,
+            live: None,
         };
         for wrong in [
             place(900_000_001, 0, None),
@@ -780,6 +811,7 @@ mod tests {
         let groups = [
             Content::Place(place(-900_000_000, 1_800_000_000, Some(12))),
             Content::Place(place(1, -1, None)),
+            Content::Place(Place { live: Some(Live { session: [9; 16], until_ms: 900_001, first: true }), ..place(5, 6, Some(8)) }),
             Content::File(File {
                 name: "a.txt".into(),
                 size: 5,

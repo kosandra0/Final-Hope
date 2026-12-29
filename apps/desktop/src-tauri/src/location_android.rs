@@ -47,5 +47,8 @@ fn parse(text: &str) -> Option<SharedPlace> {
         longitude: parts.next()?.parse().ok()?,
         accuracy_m: Some(parts.next()?.parse().ok()?),
         taken_at_ms: parts.next()?.parse().ok()?,
+        live_session: None,
+        live_until_ms: None,
+        live_first: false,
     })
 }

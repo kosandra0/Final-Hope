@@ -809,6 +809,12 @@ fn a_contact_carries_messages_and_receipts_between_people_who_are_apart() {
     let expected: Vec<_> = (0..5).map(|n| format!("carried {n}")).collect();
     assert_eq!(b.texts(&a_at_b)[1..], expected);
     b.node.send_text(&a_at_b, "an answer").unwrap();
+    // The count alone can reach 6 for a moment before the carrier drops what it already delivered, so
+    // wait for the answer itself to be with the carrier, and the count to settle.
+    let answer_carried = |device: &Device| {
+        device.messages(&a_at_b).iter().any(|m| m.text == "an answer" && m.state == "relayed")
+    };
+    wait("the answer to be with the carrier", || answer_carried(&b));
     wait("five receipts and the answer", || carried(&c) == 6);
     apart(&wire, [&b, &c]);
 
@@ -1212,6 +1218,9 @@ fn a_place_is_sent_once_to_one_contact() {
         longitude,
         accuracy_m: Some(15),
         taken_at_ms: 1_000,
+        live_session: None,
+        live_until_ms: None,
+        live_first: false,
     };
     for (latitude, longitude) in [
         (90.1, 0.0),
@@ -1235,6 +1244,42 @@ fn a_place_is_sent_once_to_one_contact() {
         assert_eq!(message.text, "");
     }
     assert!(b.node.snapshot().unwrap().conversations[0].last_place);
+}
+
+#[test]
+fn a_live_location_arrives_as_updates_of_one_session_and_can_end() {
+    let (a, b) = (Device::new("alice"), Device::new("bobby"));
+    let (_wire, a_at_b, b_at_a) = friends(&a, &b);
+    let session = "0123456789abcdef0123456789abcdef".to_owned();
+    let update = |latitude: f64, taken_at_ms: i64, until: i64| SharedPlace {
+        latitude,
+        longitude: 77.5,
+        accuracy_m: Some(9),
+        taken_at_ms,
+        live_session: Some(session.clone()),
+        live_until_ms: Some(until),
+        live_first: taken_at_ms == 1_000,
+    };
+    let unread = |device: &Device| device.node.snapshot().unwrap().conversations[0].unread;
+    a.node.send_place(&b_at_a, &update(12.0, 1_000, 901_000)).unwrap();
+    wait("the first update, unread", || unread(&b) == 1);
+    // Later updates arrive quietly: only the text after them adds to the unread count.
+    a.node.send_place(&b_at_a, &update(12.001, 61_000, 901_000)).unwrap();
+    a.node.send_place(&b_at_a, &update(12.002, 121_000, 121_000)).unwrap();
+    a.node.send_text(&b_at_a, "after").unwrap();
+    wait("the text", || unread(&b) == 2);
+    wait("everything", || b.messages(&a_at_b).len() == 4);
+    let got: Vec<_> = b.messages(&a_at_b).into_iter().filter_map(|m| m.place).collect();
+    assert_eq!(got.len(), 3);
+    assert!(got.iter().all(|place| place.live_session.as_deref() == Some(session.as_str())));
+    assert_eq!(got[2].live_until_ms, Some(121_000), "the last one ends the session");
+    assert!(got[0].live_first && !got[1].live_first);
+    // A broken session is refused, not sent as an ordinary place.
+    let mut wrong = update(12.0, 1_000, 2_000);
+    wrong.live_session = Some("zz".into());
+    assert!(matches!(a.node.send_place(&b_at_a, &wrong), Err(CoreError::BadPlace)));
+    wrong.live_session = None;
+    assert!(matches!(a.node.send_place(&b_at_a, &wrong), Err(CoreError::BadPlace)));
 }
 
 #[test]

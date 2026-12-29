@@ -111,7 +111,7 @@ export function Updates({ version }: { version: string }) {
     setBusy(true);
     setState(`Downloading ${megabytes(update.file.size)} and checking it…`);
     try {
-      await api.installUpdate(update.file);
+      await api.installUpdate();
       setState("Checked. The installer is open: follow its steps.");
     } catch (code) {
       setState(errorMessage(code));

@@ -1145,8 +1145,14 @@ button.urgent:hover:enabled {
   background: transparent;
   border-color: transparent;
 }
-.conversations .avatar {
+.conversations .avatar,
+.conversations .presence {
   grid-row: 1 / span 2;
+}
+/* The picture sits in .presence since 1.7.0: keep that box the picture's size, so the dot stays on its corner. */
+.conversations .presence {
+  align-self: center;
+  justify-self: start;
 }
 .conversations button:hover {
   background: var(--fh-surface);
@@ -3769,3 +3775,53 @@ html.framed[data-maximised] .window {
 @media (prefers-reduced-motion: reduce) {
   .force-update :is(section, .force-emblem span) { animation: none; }
 }
+.force-emergency {
+  width: 100%;
+  margin-top: 0.6rem;
+  border-color: var(--fh-red);
+  color: var(--fh-red);
+}
+.force-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--fh-green);
+  background: var(--fh-surface);
+  box-shadow: 0 -0.5rem 2rem var(--fh-glow);
+}
+
+/* Live location: a card that keeps its place in the chat and a bar while this device shares. */
+.live-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-inline-end: 0.4em;
+  border-radius: 50%;
+  background: var(--fh-red);
+  box-shadow: 0 0 0.5em var(--fh-red);
+  animation: online-breathe 1.4s ease-in-out infinite;
+  vertical-align: 0.05em;
+}
+.live-place.on { border-inline-start: 3px solid var(--fh-red); padding-inline-start: 0.6rem; }
+.live-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--fh-red) 60%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fh-red) 10%, transparent);
+}
+.live-banner button { margin-inline-start: auto; }
+.live-choice { border: 1px solid var(--fh-border); border-radius: 10px; margin: 0.8rem 0; padding: 0.6rem 0.8rem; }
+:root[data-reduced-motion="true"] .live-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }

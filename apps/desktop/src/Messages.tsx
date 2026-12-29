@@ -5,7 +5,8 @@ import { ALERTS } from "./Emergency";
 import { FileCard, offer, SendFile } from "./Files";
 import { GROUP_STATUS, GroupChat, NewGroup } from "./Groups";
 import { Icon } from "./Icon";
-import { PlaceNote, SharePlace } from "./Location";
+import { collapseLive, LivePlaceNote, PlaceNote, SharePlace } from "./Location";
+import { stopLive, useLiveShares } from "./live";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
 import { VoiceButton } from "./Recorder";
@@ -443,6 +444,9 @@ function Chat(props: {
     onError: setError,
   });
   const fresh = useFresh(messages.map((message) => `${message.outgoing}${message.id}`), loaded);
+  const shown = collapseLive(messages);
+  const sharingLive = useLiveShares().find((share) => share.contact === person.id);
+  const stop = () => void stopLive(person.id).then(api.load).then(props.onChange, () => {});
   const link = snapshot.nearby.find(({ id }) => id === person.id);
   const still = stillMotion(snapshot.reduced_motion);
   const moment = useMoment(person.verified, Boolean(link));
@@ -522,12 +526,19 @@ function Chat(props: {
           Muting stops notifications about {person.username}'s messages on this device. Emergency alerts still notify you.
         </p>
       </details>
+      {sharingLive && (
+        <p className="live-banner" role="status">
+          <span className="live-dot" aria-hidden="true" />
+          Sharing your live location until {new Date(sharingLive.until_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          <button onClick={stop}>Stop</button>
+        </p>
+      )}
       <ol className="log" aria-label="Messages" tabIndex={0} ref={log}>
         {earlier && <li className="first"><button onClick={earlier}>Show earlier messages</button></li>}
         {messages.length === 0 && <li className="first muted">No messages yet. They are encrypted for {person.username} only.</li>}
-        {messages.map((message, index) => (
+        {shown.map((message, index) => (
           <Fragment key={`${message.outgoing}${message.id}`}>
-            <DayLine at={message.created_at_ms} before={messages[index - 1]?.created_at_ms} />
+            <DayLine at={message.created_at_ms} before={shown[index - 1]?.created_at_ms} />
             <li
               data-id={message.id}
               className={
@@ -538,6 +549,8 @@ function Chat(props: {
             >
               {message.file ? (
                 <FileCard message={message} person={person.id} link={link} run={run} />
+              ) : message.place?.live_session ? (
+                <LivePlaceNote place={message.place} own={message.outgoing} onStop={stop} />
               ) : message.place ? (
                 <PlaceNote place={message.place} own={message.outgoing} />
               ) : (
@@ -587,6 +600,8 @@ function Chat(props: {
         ) : sharing ? (
           <SharePlace
             to={person.username}
+            contact={person.id}
+            onLive={() => void api.load().then(props.onChange)}
             send={(place) => api.sendPlace(person.id, place).then(api.load).then(props.onChange)}
             close={() => setSharing(undefined)}
           />

@@ -101,6 +101,28 @@ try {
   check("phone: its own hidden message is covered too", await has(phone, ".chat .spoiler[role=button]"));
   await phone.shot("m-p3-hidden.png");
 
+  // 1.8.0 live location, phone to PC. A GPS fix indoors may not come, so the updates carry fixed
+  // positions, sent the way live.ts sends them; the real GPS is tried and only reported.
+  const fix = await phone.invoke("find_place").then((p) => `GPS fix within ${p.accuracy_m} m`, (code) => `no GPS fix (${code})`);
+  check("phone: GPS tried for live location", true, fix);
+  const pcAtPhone = (await contact(phone)).id;
+  const session = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  const until = Date.now() + 15 * 60_000;
+  const live = (latitude, first, end) => phone.invoke("send_place", { id: pcAtPhone, place: { latitude, longitude: 77.59, accuracy_m: 12,
+    taken_at_ms: Date.now(), live_session: session, live_until_ms: end ? Date.now() : until, live_first: first } });
+  await pc.js(`document.querySelector(".chat details").open = false`);
+  await live(12.9701, true, false);
+  check("PC: a live location card arrives", await eventually(() => has(pc, ".chat .live-place.on"), 30));
+  await live(12.9755, false, false);
+  await live(12.9799, false, false);
+  check("PC: it moves to the newest position", await eventually(() => pc.js(`document.querySelector(".chat .live-place")?.textContent.includes("12.97990")`), 30));
+  check("PC: one card for the whole session", await pc.js(`document.querySelectorAll(".chat .live-place").length === 1`));
+  await pc.shot("m-w7-live.png");
+  await live(12.9800, false, true);
+  check("PC: stopping shows it ended", await eventually(() => pc.js(`/Ended/.test(document.querySelector(".chat .live-place")?.textContent ?? "")`), 30));
+  check("PC: no Stop button on someone else's live location", !(await pc.js(`[...document.querySelectorAll(".chat .live-place button")].some(b => b.textContent === "Stop sharing")`)));
+  await pc.shot("m-w8-live-ended.png");
+
   check("no page problems on the PC", pc.problems.length === 0, pc.problems.join(" | "));
   check("no page problems on the phone", phone.problems.length === 0, phone.problems.join(" | "));
 

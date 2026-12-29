@@ -280,7 +280,15 @@ async fn check_update(app: AppHandle) -> Result<updates::Update, Code> {
 
 /// Downloads the file, checks it, and hands it to the system's installer.
 #[tauri::command]
-async fn install_update(app: AppHandle, file: updates::Asset) -> Result<(), Code> {
+async fn install_update(app: AppHandle) -> Result<(), Code> {
+    // Nothing about the file comes from the page: the app asks GitHub again and takes only a newer
+    // release of this project, with the name, address, size and SHA-256 checked there.
+    let mine = app.package_info().version.to_string();
+    let update = updates::check(&mine).await?;
+    let file = match update.file {
+        Some(file) if update.newer => file,
+        _ => return Err("not_possible"),
+    };
     #[cfg(target_os = "android")]
     let folder = updater_android::folder().ok_or("storage_unavailable")?;
     #[cfg(not(target_os = "android"))]

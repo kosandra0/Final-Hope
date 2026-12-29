@@ -31,7 +31,7 @@ test("a newer version shows a window that Escape doesn't close; Install starts t
   expect(screen.getByText("pc only")).toBeTruthy();
   expect(screen.queryByText("phone only")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Install 1.8.0" }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("install_update", { file }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("install_update"));
 });
 
 test("it comes back at the next start even offline, and goes once the app is that version", async () => {
@@ -54,4 +54,20 @@ test("no window when GitHub has nothing newer, or can't be reached", async () =>
 
 test("the phone's notes leave out Windows-only lines", () => {
   expect(notesFor(newer, "android").map((c) => c.text)).toEqual(["both", "phone only"]);
+});
+
+test("emergency alerts stay possible: the window steps down to a bar with Install, never a close", async () => {
+  invoke.mockImplementation(async (command: string) => (command === "check_update" ? newer : undefined));
+  const open = vi.fn();
+  const view = render(<ForceUpdate version="1.7.0" openEmergency={open} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Send an emergency alert first" }));
+  expect(open).toHaveBeenCalled();
+  view.rerender(<ForceUpdate version="1.7.0" emergency openEmergency={open} />);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  const bar = screen.getByRole("region", { name: "New version" });
+  expect(bar.textContent).toContain("1.8.0");
+  expect(screen.getByRole("button", { name: "Install 1.8.0" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /close|later|not now/i })).toBeNull();
+  view.rerender(<ForceUpdate version="1.7.0" openEmergency={open} />);
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
 });

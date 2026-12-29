@@ -23,6 +23,7 @@ import { ROUTES } from "./routes";
 import { Signal } from "./Signal";
 import { Launch } from "./Launch";
 import { ForceUpdate } from "./ForceUpdate";
+import { useLiveRunner } from "./live";
 
 const VIEWS = ["Dashboard", "Messages", "Emergency", "Console", "Settings"] as const;
 type View = (typeof VIEWS)[number];
@@ -249,6 +250,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   const still = snapshot.reduced_motion || matchMedia("(prefers-reduced-motion: reduce)").matches;
   useTearing(still);
   useScrollGlitch(still);
+  useLiveRunner();
   const unread = [...snapshot.conversations, ...snapshot.groups].reduce((sum, { unread }) => sum + unread, 0);
   const openChat = (id: string) => {
     setView("Messages");
@@ -257,7 +259,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   return (
     <div className="shell">
       <Launch still={still} />
-      <ForceUpdate version={snapshot.version} />
+      <ForceUpdate version={snapshot.version} emergency={view === "Emergency"} openEmergency={() => setView("Emergency")} />
       <Backdrop still={still} />
       <Field still={still} own={false} />
       <nav aria-label="Main" data-collapsed={collapsed || undefined} style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
