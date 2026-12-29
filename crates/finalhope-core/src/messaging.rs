@@ -87,6 +87,26 @@ pub struct Arrival {
     pub text: Option<String>,
 }
 
+/// Replaces text written between `||` marks (hidden until tapped in the chat) with a placeholder,
+/// so a notification never shows it. An unpaired `||` stays as it is.
+pub fn hide_spoilers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("||") {
+        let after = &rest[start + 2..];
+        match after.find("||") {
+            Some(end) if end > 0 => {
+                out.push_str(&rest[..start]);
+                out.push_str("[hidden]");
+                rest = &after[end + 2..];
+            }
+            _ => break,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// How much of a message a notification shows.
 const NOTE_CHARS: usize = 200;
 
@@ -1550,6 +1570,7 @@ impl Core {
             } else {
                 String::from_utf8_lossy(plain).into_owned()
             };
+            let words = hide_spoilers(&words);
             match words.trim() {
                 "" if draft.alert.is_some() => "Emergency alert".into(),
                 words => words.chars().take(NOTE_CHARS).collect(),
@@ -2020,5 +2041,19 @@ mod tests {
         let answer = send(&carol, &carol_peer, &bobby, &bobby_peer);
         assert!(matches!(answer, Packet::Rejected(_, Reason::Refused)));
         assert!(bobby.group_messages(&id, 1).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod spoiler_tests {
+    use super::hide_spoilers;
+
+    #[test]
+    fn hidden_words_never_reach_a_notification() {
+        assert_eq!(hide_spoilers("the code is ||4821|| ok"), "the code is [hidden] ok");
+        assert_eq!(hide_spoilers("||a|| and ||b||"), "[hidden] and [hidden]");
+        assert_eq!(hide_spoilers("no marks"), "no marks");
+        assert_eq!(hide_spoilers("one || only"), "one || only");
+        assert_eq!(hide_spoilers("empty |||| pair"), "empty |||| pair");
     }
 }

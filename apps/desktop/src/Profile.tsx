@@ -90,7 +90,7 @@ export function ContactSheet(props: {
   return (
     <Sheet title={props.username} onClose={props.onClose} className="profile">
       <div className="profile-head">
-        <Avatar id={props.id} name={props.username} picture={props.picture} live large />
+        <Avatar id={props.id} name={props.username} picture={props.picture} live large online={Boolean(props.online)} />
         <div>
           <p className="mono profile-code" aria-label={`Short code ${props.shortCode}`}>{props.shortCode}</p>
           <p className={props.online ? "profile-online" : "muted"}>{props.online ? seen : `Last seen: ${seen}`}</p>
@@ -172,7 +172,7 @@ export function GroupSheet(props: { group: Group; snapshot: Snapshot; onClose: (
           return (
             <li key={one.id}>
               <button type="button" onClick={() => setMember(one)}>
-                <Avatar id={one.id} name={one.username} picture={one.picture} />
+                <Avatar id={one.id} name={one.username} picture={one.picture} online={!one.ourselves && linked} />
                 <span className="wide">
                   <b>{one.ourselves ? `${one.username} (you)` : one.username}</b>
                   <span className="muted">

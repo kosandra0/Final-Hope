@@ -1,4 +1,5 @@
-import { readChangelog } from "./UpdateLog";
+import { forPlatform, readChangelog } from "./UpdateLog";
+import changelogText from "../../../CHANGELOG.md?raw";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -555,7 +556,7 @@ test("typing is shown to a contact, and theirs is shown here", async () => {
   });
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: "Messages" }));
-  await userEvent.click(screen.getByRole("button", { name: "bobby" }));
+  await userEvent.click(screen.getByRole("button", { name: "bobby, online" }));
   await screen.findByText(/Connected over/);
   await userEvent.type(screen.getByLabelText("Message"), "hello");
   expect(typing.mock.calls).toEqual([[{ id: "b0b", now: true }]]);
@@ -1284,6 +1285,17 @@ test("the changelog is read into versions and kinds of change", () => {
   ]);
 });
 
+test("the phone's update log never lists Windows-only changes, and the PC's never Android-only ones", () => {
+  const releases = readChangelog("## 2.0.0 (2027-01-01)\n\n- New: both\n- [Windows] Fixed: title bar\n- [Android] New: battery\n\n## 1.9.0 (2026-12-01)\n\n- [Windows] New: only pc\n");
+  expect(forPlatform(releases, "android")).toEqual([
+    { version: "2.0.0", date: "2027-01-01", changes: [{ kind: "new", text: "both" }, { kind: "new", text: "battery", only: "android" }] },
+  ]);
+  expect(forPlatform(releases, "windows").map((r) => r.changes.map((c) => c.text))).toEqual([["both", "title bar"], ["only pc"]]);
+  // The real changelog: nothing about Windows' window, title bar or right-click reaches the phone.
+  const phone = forPlatform(readChangelog(changelogText), "android").flatMap((r) => r.changes.map((c) => c.text)).join("\n");
+  expect(phone).not.toMatch(/title bar|round corners|right-click|Start with Windows|Windows shows a real notification|paper clip opens the file window/i);
+});
+
 test("the menu collapses to its icons, keeps every name for screen readers, and remembers it", async () => {
   localStorage.removeItem("finalhope-nav");
   backend({ load: () => snapshot(ready) });
@@ -1355,4 +1367,20 @@ test("last seen and automatic downloads can be turned off in Settings", async ()
   expect(last).toHaveBeenCalledWith({ shown: false });
   await userEvent.click(screen.getByRole("checkbox", { name: "Get voice notes and pictures from contacts without asking" }));
   expect(auto).toHaveBeenCalledWith({ enabled: false });
+});
+
+test("a contact shows online with a dot while their device is connected, and not after", async () => {
+  const near = { id: bobby.id, username: "bobby", short_code: bobby.short_code, route: "internet" as const, typing: false, typing_in: null };
+  let current = snapshot(ready, false, { nearby: [near], conversations: [bobby] });
+  backend({ load: () => current, messages: () => [] });
+  const { container } = render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Messages/ }));
+  const row = await screen.findByRole("button", { name: /bobby, online/ });
+  expect(row.querySelector(".online-dot")).not.toBeNull();
+  await userEvent.click(row);
+  expect(container.querySelector(".chat header .online-dot")).not.toBeNull();
+  current = snapshot(ready, false, { conversations: [bobby] });
+  events.changed();
+  await waitFor(() => expect(container.querySelector(".online-dot")).toBeNull());
+  expect(screen.queryByRole("button", { name: /online/ })).toBeNull();
 });

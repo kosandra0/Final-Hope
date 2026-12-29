@@ -22,6 +22,7 @@ import { Messages } from "./Messages";
 import { ROUTES } from "./routes";
 import { Signal } from "./Signal";
 import { Launch } from "./Launch";
+import { ForceUpdate } from "./ForceUpdate";
 
 const VIEWS = ["Dashboard", "Messages", "Emergency", "Console", "Settings"] as const;
 type View = (typeof VIEWS)[number];
@@ -256,6 +257,7 @@ function Shell(props: { snapshot: Snapshot; profile: Profile; onChange: (snapsho
   return (
     <div className="shell">
       <Launch still={still} />
+      <ForceUpdate version={snapshot.version} />
       <Backdrop still={still} />
       <Field still={still} own={false} />
       <nav aria-label="Main" data-collapsed={collapsed || undefined} style={{ "--at": VIEWS.indexOf(view) } as React.CSSProperties}>
@@ -420,7 +422,7 @@ function Dashboard(props: {
               const known = snapshot.conversations.find(({ id }) => id === person.id);
               return (
                 <li key={person.id}>
-                  <Avatar id={person.id} name={person.username} />
+                  <Avatar id={person.id} name={person.username} online />
                   <span>
                     {person.username} <span className="mono muted">{person.short_code}</span>{" "}
                     <span className="muted">over {ROUTES[person.route]}</span>

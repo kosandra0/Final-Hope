@@ -55,6 +55,9 @@ try {
   const row = `[...document.querySelectorAll("li button")].find(b=>b.textContent.startsWith("phone_user"))`;
   await eventually(() => pc.js(`!!${row}`), 10);
   await pc.js(`${row}.click()`);
+  check("PC: the contact shows online in the list", await has(pc, "li .online-dot"));
+  check("phone: the contact shows online on the dashboard", await eventually(() => has(phone, ".people .online-dot"), 10));
+  await phone.shot("m-p2-online.png");
   const opened = await eventually(() => has(pc, ".chat header"), 10);
   if (!opened) await pc.shot("m-w0-notopen.png");
   check("PC: the chat opened", opened);
@@ -66,6 +69,8 @@ try {
   check("PC: it draws", await drawn(pc, ".moment canvas"));
   await pc.shot("m-w2-granted.png");
   check("PC: and goes away", await eventually(async () => !(await has(pc, ".moment")), 5));
+  check("PC: online dot in the chat title", await has(pc, ".chat header .online-dot"));
+  await pc.shot("m-w4-online.png");
 
   // A message on its way gets the small Transmitting motion (it may pass quickly).
   await phone.press("Messages");
@@ -79,6 +84,23 @@ try {
   if (sawRelay) await phone.shot("m-p1-relay.png");
   check("phone: no motion stays once delivered", await eventually(async () => !(await has(phone, ".chat .motion-inline")), 30));
 
+  // Hidden text: the phone writes ||secret||, the PC shows noise until it is clicked.
+  // adb's typing can't send "|", so the text goes in the way the page would see typing.
+  await phone.js(`(() => { const box = document.querySelector(".chat textarea");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "||secret42||");
+    box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await eventually(() => has(phone, "button[aria-label='Send']"), 5);
+  await phone.tap(`document.querySelector("button[aria-label='Send']")`);
+  check("PC: the hidden message arrives covered", await eventually(() => has(pc, ".chat .spoiler[role=button]"), 30));
+  check("PC: its words are not on screen", !(await pc.js(`document.querySelector(".chat ol").textContent.includes("secret42")`)));
+  await pc.shot("m-w5-hidden.png");
+  await pc.js(`document.querySelector(".chat .spoiler[role=button]").click()`);
+  check("PC: a click reveals it", await eventually(() => pc.js(`document.querySelector(".chat ol").textContent.includes("secret42")`), 3));
+  await sleep(600);
+  await pc.shot("m-w6-revealed.png");
+  check("phone: its own hidden message is covered too", await has(phone, ".chat .spoiler[role=button]"));
+  await phone.shot("m-p3-hidden.png");
+
   check("no page problems on the PC", pc.problems.length === 0, pc.problems.join(" | "));
   check("no page problems on the phone", phone.problems.length === 0, phone.problems.join(" | "));
 
@@ -88,6 +110,7 @@ try {
   const lost = await eventually(() => has(pc, ".chat header .motion-inline"), 120);
   check("PC: losing the link shows Connection Lost", lost);
   if (lost) await pc.shot("m-w3-lost.png");
+  check("PC: the online dot goes away", await eventually(async () => !(await has(pc, ".online-dot")), 10));
 } finally {
   await pc?.stop(); await phone?.stop();
   resetPhone();

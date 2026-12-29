@@ -121,7 +121,7 @@ export function Updates({ version }: { version: string }) {
   return (
     <section aria-labelledby="updates">
       <h2 id="updates">Updates</h2>
-      <p className="muted">This is version {version}. Checking asks GitHub for the newest version number and sends nothing about you.</p>
+      <p className="muted">This is version {version}. FINAL-HOPE asks GitHub for the newest version number when it opens and every few hours, and sends nothing about you. A new version must be installed to keep using the app.</p>
       {found?.newer && (
         <div className="system-row update-ready">
           <div>

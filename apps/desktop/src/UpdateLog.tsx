@@ -2,9 +2,14 @@ import { useEffect, useRef, useState } from "react";
 // The changelog the releases are made from, built into the app: nothing is fetched.
 import changelog from "../../../CHANGELOG.md?raw";
 
-export type Release = { version: string; date: string; changes: { kind: "new" | "fixed" | "other"; text: string }[] };
+export type Platform = "windows" | "android";
+export type Release = {
+  version: string;
+  date: string;
+  changes: { kind: "new" | "fixed" | "other"; text: string; only?: Platform }[];
+};
 
-/** Reads "## 1.3.1 (2026-12-21)" headings and "- New: …" lines. */
+/** Reads "## 1.3.1 (2026-12-21)" headings and "- New: …" lines; "- [Windows] …" or "- [Android] …" is about one app. */
 export function readChangelog(text: string): Release[] {
   const releases: Release[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -16,13 +21,25 @@ export function readChangelog(text: string): Release[] {
     const item = /^- (.+)/.exec(line);
     const release = releases.at(-1);
     if (!item || !release) continue;
-    const kind = /^New: /i.test(item[1]!) ? "new" : /^Fixed: /i.test(item[1]!) ? "fixed" : "other";
-    release.changes.push({ kind, text: item[1]!.replace(/^(New|Fixed): /i, "") });
+    const tag = /^\[(Windows|Android)\] /i.exec(item[1]!);
+    const body = tag ? item[1]!.slice(tag[0].length) : item[1]!;
+    const kind = /^New: /i.test(body) ? "new" : /^Fixed: /i.test(body) ? "fixed" : "other";
+    const change: Release["changes"][number] = { kind, text: body.replace(/^(New|Fixed): /i, "") };
+    if (tag) change.only = tag[1]!.toLowerCase() as Platform;
+    release.changes.push(change);
   }
   return releases;
 }
 
-const RELEASES = readChangelog(changelog);
+/** Each app lists only its own changes and the shared ones, never the other app's. */
+export function forPlatform(releases: Release[], platform: Platform): Release[] {
+  return releases
+    .map((release) => ({ ...release, changes: release.changes.filter((change) => !change.only || change.only === platform) }))
+    .filter((release) => release.changes.length > 0);
+}
+
+const PLATFORM: Platform = /Android/.test(navigator.userAgent) ? "android" : "windows";
+const RELEASES = forPlatform(readChangelog(changelog), PLATFORM);
 const SEEN = "finalhope-log-seen";
 const KIND = { new: "New", fixed: "Fixed", other: "Changed" } as const;
 

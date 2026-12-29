@@ -29,12 +29,19 @@ pub struct Update {
     pub page: String,
     /// The file for this system, if the release has one with a checksum.
     pub file: Option<Asset>,
+    /// The release's notes as written on GitHub (plain text, cut to NOTES_CHARS), shown before installing.
+    pub notes: String,
 }
+
+/// How much of a release's notes the app shows.
+const NOTES_CHARS: usize = 4000;
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
     html_url: String,
+    #[serde(default)]
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<ReleaseAsset>,
 }
@@ -107,7 +114,8 @@ pub async fn check(mine: &str) -> Result<Update, &'static str> {
         .map_err(|_| "update_unavailable")
         .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|_| "update_unavailable"))?;
     let version = release.tag_name.trim_start_matches('v').to_owned();
-    Ok(Update { newer: is_newer(&version, mine), version, page: release.html_url, file: pick(release.assets) })
+    let notes = release.body.unwrap_or_default().chars().take(NOTES_CHARS).collect();
+    Ok(Update { newer: is_newer(&version, mine), version, page: release.html_url, file: pick(release.assets), notes })
 }
 
 /// Saves the file in `folder` only if its size and SHA-256 are the ones GitHub gave.

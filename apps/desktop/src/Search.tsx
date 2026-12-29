@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { maskSpoilers } from "./Spoiler";
 import { api, errorMessage, type Found, type Snapshot } from "./api";
 
 const WAIT_MS = 250;
@@ -82,7 +83,7 @@ export function Results(props: { words: string; snapshot: Snapshot; open: (chat:
               <span>{item.outgoing ? `You to ${item.name}` : item.name}</span>
               <time className="muted">{new Date(item.created_at_ms).toLocaleDateString([], { day: "numeric", month: "short" })}</time>
             </span>
-            <span className="muted preview wide"><Part text={item.text} words={words} /></span>
+            <span className="muted preview wide"><Part text={maskSpoilers(item.text)} words={words} /></span>
           </button>
         </li>
       ))}

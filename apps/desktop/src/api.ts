@@ -181,7 +181,7 @@ export type SystemOptions = {
 };
 
 export type UpdateFile = { name: string; url: string; size: number; sha256: string };
-export type Update = { version: string; newer: boolean; page: string; file: UpdateFile | null };
+export type Update = { version: string; newer: boolean; page: string; file: UpdateFile | null; notes?: string };
 
 export const api = {
   load: () => invoke<Snapshot>("load"),

@@ -1,4 +1,6 @@
 import { type FormEvent, Fragment, useRef, useState } from "react";
+import { MessageText } from "./Spoiler";
+import { stillMotion } from "./Motion";
 import { GroupSheet } from "./Profile";
 import { Icon } from "./Icon";
 import { Bubble } from "./Bubble";
@@ -276,7 +278,7 @@ export function GroupChat(props: {
                 </div>
               ) : (
                 <Bubble copy={message.text} onDelete={() => run(api.deleteMessage(group.id, message.id, message.outgoing))}>
-                  {message.text}
+                  <MessageText text={message.text} still={stillMotion(snapshot.reduced_motion)} />
                 </Bubble>
               )}
               <span className="muted">

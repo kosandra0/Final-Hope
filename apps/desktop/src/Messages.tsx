@@ -1,5 +1,6 @@
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
-import { Avatar } from "./Avatar";
+import { MessageText, maskSpoilers } from "./Spoiler";
+import { Avatar, OnlineText } from "./Avatar";
 import { ALERTS } from "./Emergency";
 import { FileCard, offer, SendFile } from "./Files";
 import { GROUP_STATUS, GroupChat, NewGroup } from "./Groups";
@@ -88,6 +89,8 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
     return () => clearTimeout(timer);
   }, [snapshot, onChange]);
 
+  /** Whether their device is connected to this one now, over any route. */
+  const online = (id: string) => snapshot.nearby.some((person) => person.id === id);
   const show = (id: string, message?: string) => {
     setPanel(undefined);
     setFind(message);
@@ -139,7 +142,7 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
                 <span>{item.name}{item.muted && <Muted />}</span>
                 {item.unread > 0 && <span className="badge" aria-label={`${item.unread} unread`}>{item.unread}</span>}
               </span>
-              <span className="muted preview">{GROUP_STATUS[item.status] || item.last_text || "Group"}</span>
+              <span className="muted preview">{GROUP_STATUS[item.status] || (item.last_text && maskSpoilers(item.last_text)) || "Group"}</span>
             </button>
           </li>
         ))}
@@ -149,13 +152,13 @@ export function Messages({ snapshot, chat, setChat, onChange }: Props) {
         {snapshot.conversations.map((item) => (
           <li key={item.id}>
             <button aria-current={item.id === chat ? "true" : undefined} onClick={() => show(item.id)}>
-              <Avatar id={item.id} name={item.username} picture={item.picture} />
+              <Avatar id={item.id} name={item.username} picture={item.picture} online={online(item.id)} />
               <span className="name">
-                <span>{item.username}{item.muted && <Muted />}</span>
+                <span>{item.username}<OnlineText online={online(item.id)} />{item.muted && <Muted />}</span>
                 {item.unread > 0 && <span className="badge" aria-label={`${item.unread} unread`}>{item.unread}</span>}
               </span>
               <span className="muted preview">
-                {typing(item.id) ? "Typing…" : item.relationship === "request" ? "Wants to message you" : item.relationship === "blocked" ? "Blocked" : ((item.last_file && `File: ${item.last_text}`) || item.last_text || (item.last_alert && ALERTS[item.last_alert]) || (item.last_place && "Shared a place"))}
+                {typing(item.id) ? "Typing…" : item.relationship === "request" ? "Wants to message you" : item.relationship === "blocked" ? "Blocked" : ((item.last_file && `File: ${item.last_text}`) || (item.last_text && maskSpoilers(item.last_text)) || (item.last_alert && ALERTS[item.last_alert]) || (item.last_place && "Shared a place"))}
               </span>
             </button>
           </li>
@@ -460,7 +463,7 @@ function Chat(props: {
           aria-haspopup="dialog"
           onClick={() => setProfile(true)}
         >
-          <Avatar id={person.id} name={person.username} picture={person.picture} live />
+          <Avatar id={person.id} name={person.username} picture={person.picture} live online={Boolean(link)} />
         </button>
         <div>
           <h2>
@@ -553,7 +556,7 @@ function Chat(props: {
                   onReply={person.relationship === "added" && !message.alert ? () => setAnswering(message) : undefined}
                 >
                   {message.alert && <strong>Emergency alert: {ALERTS[message.alert]}{message.text && "\n"}</strong>}
-                  {message.text}
+                  <MessageText text={message.text} still={still} />
                 </Bubble>
                 </>
               )}
